@@ -1,0 +1,43 @@
+image,substrate,volume_ul,left_deg,right_deg,mean_deg
+cfrp-12ul-2,CFRP,12,70.50,71.40,70.95
+cfrp-12ul-3,CFRP,12,70.35,70.33,70.34
+cfrp-12ul-4,CFRP,12,71.62,72.34,71.98
+cfrp-12ul-5,CFRP,12,64.97,64.80,64.89
+cfrp-12ul-6,CFRP,12,69.80,69.92,69.86
+cfrp-12ul-7,CFRP,12,73.13,72.91,73.02
+cfrp-12ul-8,CFRP,12,74.57,74.50,74.53
+cfrp-8ul-2,CFRP,8,63.96,64.36,64.16
+cfrp-8ul-3,CFRP,8,77.03,71.53,74.28
+cfrp-8ul-4,CFRP,8,70.97,71.52,71.25
+cfrp-8ul-5,CFRP,8,71.49,70.71,71.10
+cfrp-8ul-6,CFRP,8,71.02,70.94,70.98
+cfrp-8ul-7,CFRP,8,74.60,74.66,74.63
+cfrp-8ul-8,CFRP,8,76.19,76.59,76.39
+cfrp-4ul-2,CFRP,4,70.49,71.21,70.85
+cfrp-4ul-3,CFRP,4,71.57,71.35,71.46
+cfrp-4ul-4,CFRP,4,71.45,72.50,71.97
+cfrp-4ul-5,CFRP,4,68.36,68.16,68.26
+cfrp-4ul-6,CFRP,4,67.76,68.20,67.98
+cfrp-4ul-7,CFRP,4,72.52,73.34,72.93
+cfrp-4ul-8,CFRP,4,72.02,73.09,72.56
+al-12ul-2,aluminium alloy,12,71.49,71.70,71.60
+al-12ul-3,aluminium alloy,12,74.91,76.52,75.71
+al-12ul-4,aluminium alloy,12,65.42,66.00,65.71
+al-12ul-5,aluminium alloy,12,69.10,66.24,67.67
+al-12ul-6,aluminium alloy,12,72.11,72.43,72.27
+al-12ul-7,aluminium alloy,12,69.07,70.35,69.71
+al-12ul-8,aluminium alloy,12,69.56,69.71,69.64
+al-8ul-2,aluminium alloy,8,75.07,75.99,75.53
+al-8ul-3,aluminium alloy,8,76.13,79.85,77.99
+al-8ul-4,aluminium alloy,8,69.32,68.63,68.97
+al-8ul-5,aluminium alloy,8,69.00,68.31,68.66
+al-8ul-6,aluminium alloy,8,72.44,73.03,72.73
+al-8ul-7,aluminium alloy,8,69.76,70.72,70.24
+al-8ul-8,aluminium alloy,8,72.43,71.08,71.75
+al-4ul-2,aluminium alloy,4,70.21,71.02,70.61
+al-4ul-3,aluminium alloy,4,78.58,79.72,79.15
+al-4ul-4,aluminium alloy,4,74.20,72.79,73.49
+al-4ul-5,aluminium alloy,4,69.78,68.26,69.02
+al-4ul-6,aluminium alloy,4,67.56,68.84,68.20
+al-4ul-7,aluminium alloy,4,53.63,63.99,58.81
+al-4ul-8,aluminium alloy,4,73.96,72.66,73.31

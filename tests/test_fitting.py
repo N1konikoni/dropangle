@@ -1,0 +1,278 @@
+"""Contact angle fits on synthetic profiles with known angles."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from dropangle.fitting import CIRCLE_WINDOW, fit_side, shape_gravity
+from dropangle.types import WATER, Baseline, MeasurementError, Profile
+from dropangle.younglaplace import profile as yl_profile
+
+SIDES = ("left", "right")
+CAPILLARY_PX = 272.65
+"""Water at 100 px/mm."""
+
+
+def baseline(tilt_deg: float) -> Baseline:
+    t = math.radians(tilt_deg)
+    return Baseline(np.array([640.0, 700.0]), np.array([math.cos(t), -math.sin(t)]), 0.0, 0.0)
+
+
+def cap(theta_deg: float, base_radius: float = 200.0, spacing: float = 0.5) -> tuple[np.ndarray, float]:
+    """Right flank (s, h) of a spherical cap with its apex over s = 0, and the cap height."""
+    theta = math.radians(theta_deg)
+    radius = base_radius / math.sin(theta)
+    height = radius * (1 - math.cos(theta))
+    phi = np.linspace(theta, 0.0, int(radius * theta / spacing) + 2)
+    return np.column_stack([radius * np.sin(phi), height - radius * (1 - np.cos(phi))]), height
+
+
+def young_laplace(beta: float, theta_deg: float, capillary_px: float = CAPILLARY_PX,
+                  spacing: float = 0.5) -> tuple[np.ndarray, float]:
+    """Right flank of a drop with shape parameter beta and the given capillary length in pixels."""
+    b = capillary_px * math.sqrt(beta)
+    xz = yl_profile(beta, math.radians(theta_deg), 20000) * b
+    arc = np.r_[0.0, np.cumsum(np.hypot(*np.diff(xz, axis=0).T))]
+    t = np.r_[np.arange(0.0, arc[-1], spacing), arc[-1]]
+    x, z = np.interp(t, arc, xz[:, 0]), np.interp(t, arc, xz[:, 1])
+    height = xz[-1, 1]
+    return np.column_stack([x, height - z])[::-1], height
+
+
+def drop(right: np.ndarray, height: float, *, tilt_deg: float = 3.0, noise_px: float = 0.0, seed: int = 0,
+         foot: float | None = None) -> Profile:
+    rng = np.random.default_rng(seed)
+    flanks = []
+    for sign in (-1.0, 1.0):
+        f = right * [sign, 1.0]
+        if noise_px:
+            f = f + rng.normal(0.0, noise_px, f.shape)
+            f = f[f[:, 1] >= 0]
+        flanks.append(f[np.argsort(f[:, 1], kind="stable")])
+    return Profile(baseline(tilt_deg), flanks[0], flanks[1], height, {"left": foot, "right": foot})
+
+
+def inward(side: str) -> float:
+    return 1.0 if side == "left" else -1.0
+
+
+@pytest.mark.parametrize("theta_deg", range(15, 166, 10))
+def test_circle_is_exact_on_spherical_caps(theta_deg):
+    right, height = cap(theta_deg)
+    p = drop(right, height)
+    for side in SIDES:
+        r = fit_side(p, side)
+        assert r.angle_deg == pytest.approx(theta_deg, abs=0.2)
+        expected = p.baseline.to_image(np.array([[-inward(side) * 200.0, 0.0]]))[0]
+        np.testing.assert_allclose(r.contact_xy, expected, atol=1e-3)
+        t = np.array(r.tangent_xy)
+        assert np.linalg.norm(t) == pytest.approx(1.0)
+        along = inward(side) * p.baseline.direction
+        assert math.degrees(math.atan2(t @ p.baseline.normal, t @ along)) == pytest.approx(theta_deg, abs=0.2)
+
+
+@pytest.mark.parametrize("theta_deg", range(15, 166, 10))
+def test_circle_within_one_degree_with_half_pixel_noise(theta_deg):
+    right, height = cap(theta_deg)
+    for seed in range(3):
+        p = drop(right, height, noise_px=0.5, seed=seed)
+        for side in SIDES:
+            assert fit_side(p, side).angle_deg == pytest.approx(theta_deg, abs=1.0)
+
+
+@pytest.mark.parametrize("theta_deg", [100, 130, 150, 165])
+def test_circle_above_ninety_degrees_meets_the_baseline_under_the_bulge(theta_deg):
+    right, height = cap(theta_deg)
+    p = drop(right, height)
+    r = fit_side(p, "left")
+    s_contact = p.baseline.to_local(np.array([r.contact_xy]))[0, 0]
+    assert r.fit["centre_h"] > 0
+    assert p.left[:, 0].min() < s_contact < p.left[:, 0].max()
+    assert r.angle_deg == pytest.approx(theta_deg, abs=0.2)
+
+
+@pytest.mark.parametrize("theta_deg", [30, 90, 150])
+def test_uncertainty_on_an_exact_cap_is_the_baseline_sensitivity(theta_deg):
+    right, height = cap(theta_deg, base_radius=200.0)
+    r = fit_side(drop(right, height), "right")
+    assert r.uncertainty_deg == pytest.approx(math.degrees(1 / 200.0), rel=0.02)
+
+
+@pytest.mark.parametrize("method", ["circle", "young-laplace"])
+@pytest.mark.parametrize("height_sd_px, step_px", [(0.4, 1.0), (1.0, 1.0), (3.0, 3.0)])
+def test_uncertainty_moves_the_baseline_by_its_height_sd(method, height_sd_px, step_px):
+    right, height = cap(90, base_radius=200.0)
+    p = drop(right, height)
+    p = replace(p, baseline=replace(p.baseline, height_sd_px=height_sd_px))
+    r = fit_side(p, "right", method, capillary_px=math.inf if method == "young-laplace" else None)
+    assert r.uncertainty_deg == pytest.approx(math.degrees(step_px / 200.0), rel=0.02)
+    assert r.angle_deg == pytest.approx(90.0, abs=0.05)
+
+
+def test_window_starts_at_the_foot_top_when_it_reaches_higher():
+    right, height = cap(60, base_radius=60.0)
+    foot_top = 0.4 * height
+    below = right[:, 1] < foot_top
+    s_top = np.interp(foot_top, right[::-1, 1], right[::-1, 0])
+    footed = right.copy()
+    footed[below, 0] = s_top + 2.5 * (foot_top - right[below, 1])
+
+    r = fit_side(drop(footed, height, foot=foot_top), "right")
+    assert r.fit["h_lo"] == pytest.approx(foot_top)
+    assert r.angle_deg == pytest.approx(60.0, abs=0.2)
+    assert r.flags == ()
+
+    blind = fit_side(drop(footed, height), "right")
+    assert blind.fit["h_lo"] == pytest.approx(CIRCLE_WINDOW[0] * height)
+    assert abs(blind.angle_deg - 60.0) > 5.0
+    assert "foot_not_found" in blind.flags
+
+
+def test_window_follows_the_fractions_of_the_drop_height():
+    right, height = cap(80)
+    r = fit_side(drop(right, height, foot=3.0), "left", window=(0.3, 0.8))
+    assert (r.fit["h_lo"], r.fit["h_hi"]) == pytest.approx((0.3 * height, 0.8 * height))
+    assert r.n_points == np.count_nonzero((right[:, 1] >= 0.3 * height) & (right[:, 1] <= 0.8 * height))
+
+
+def test_flags_few_points_poor_fit_and_out_of_range():
+    right, height = cap(60, spacing=15.0)
+    r = fit_side(drop(right, height, foot=1.0), "left")
+    assert 5 <= r.n_points < 15
+    assert "few_points" in r.flags
+
+    right, height = cap(90)
+    r = fit_side(drop(right, height, noise_px=3.0, foot=1.0), "left")
+    assert r.fit["rms_px"] > 1.5
+    assert "poor_fit" in r.flags
+
+    for theta_deg, base_radius in ((3, 200.0), (177, 30.0)):
+        right, height = cap(theta_deg, base_radius=base_radius)
+        r = fit_side(drop(right, height, foot=1.0), "right")
+        assert r.angle_deg == pytest.approx(theta_deg, abs=0.2)
+        assert r.flags == ("angle_out_of_range",)
+
+
+@pytest.mark.parametrize("theta_deg", range(15, 106, 15))
+def test_polynomial_is_close_on_spherical_caps(theta_deg):
+    right, height = cap(theta_deg)
+    p = drop(right, height)
+    for side in SIDES:
+        r = fit_side(p, side, "polynomial")
+        assert r.angle_deg == pytest.approx(theta_deg, abs=0.5)
+        assert set(r.fit) == {"c0", "c1", "c2", "rms_px", "h_lo", "h_hi"}
+
+
+@pytest.mark.parametrize("beta", [0.3, 1.0, 2.0])
+@pytest.mark.parametrize("theta_deg", [*range(20, 171, 10), 175])
+def test_young_laplace_is_exact_on_young_laplace_drops(beta, theta_deg):
+    right, height = young_laplace(beta, theta_deg)
+    p = drop(right, height)
+    for side in SIDES:
+        r = fit_side(p, side, "young-laplace", capillary_px=CAPILLARY_PX)
+        assert r.angle_deg == pytest.approx(theta_deg, abs=0.5)
+        assert r.fit["beta"] == pytest.approx(beta, rel=1e-3)
+        assert r.fit["rms_px"] < 0.05
+        expected = p.baseline.to_image(np.array([[-inward(side) * right[0, 0], 0.0]]))[0]
+        np.testing.assert_allclose(r.contact_xy, expected, atol=0.05)
+
+
+@pytest.mark.parametrize("beta", [0.3, 1.0])
+@pytest.mark.parametrize("theta_deg", [30, 60, 90, 120, 150])
+def test_young_laplace_within_half_a_degree_with_half_pixel_noise(beta, theta_deg):
+    right, height = young_laplace(beta, theta_deg, 1.5 * CAPILLARY_PX)
+    p = drop(right, height, noise_px=0.5, seed=1)
+    for side in SIDES:
+        r = fit_side(p, side, "young-laplace", capillary_px=1.5 * CAPILLARY_PX)
+        assert r.angle_deg == pytest.approx(theta_deg, abs=0.5)
+
+
+@pytest.mark.parametrize("theta_deg", [30, 90, 150])
+def test_young_laplace_without_gravity_is_the_spherical_cap(theta_deg):
+    right, height = cap(theta_deg)
+    r = fit_side(drop(right, height), "right", "young-laplace", capillary_px=math.inf)
+    assert r.fit["beta"] == 0.0
+    assert r.angle_deg == pytest.approx(theta_deg, abs=0.05)
+
+
+@pytest.mark.parametrize("beta, theta_deg", [(0.3, 40), (1.0, 90), (1.0, 150), (2.0, 60)])
+def test_shape_gravity_finds_the_capillary_length(beta, theta_deg):
+    right, height = young_laplace(beta, theta_deg)
+    p = drop(right, height)
+    gravity = shape_gravity(p, WATER.capillary_length_m * 1e3)
+    assert gravity.capillary_px == pytest.approx(CAPILLARY_PX, rel=0.01)
+    assert max(gravity.angle_sd_deg.values()) < 0.1
+    for side in SIDES:
+        r = fit_side(p, side, "young-laplace", capillary_px=gravity.capillary_px)
+        assert r.angle_deg == pytest.approx(theta_deg, abs=0.1)
+
+
+@pytest.mark.parametrize("theta_deg", [30, 90, 150])
+def test_shape_gravity_of_a_spherical_cap_is_next_to_none(theta_deg):
+    right, height = cap(theta_deg)
+    p = drop(right, height)
+    gravity = shape_gravity(p, WATER.capillary_length_m * 1e3)
+    assert gravity.capillary_px > 50 * height
+    assert max(gravity.angle_sd_deg.values()) < 0.1
+    assert fit_side(p, "left", "young-laplace", capillary_px=gravity.capillary_px).angle_deg == pytest.approx(
+        theta_deg, abs=0.1)
+
+
+def test_shape_gravity_keeps_the_sides_of_an_asymmetric_drop_apart():
+    left, height = cap(70)
+    right, _ = cap(110, base_radius=height * math.sin(math.radians(110)) / (1 - math.cos(math.radians(110))))
+    p = Profile(baseline(0.0), (left * [-1.0, 1.0])[np.argsort(left[:, 1])], right[np.argsort(right[:, 1])],
+                height, {"left": None, "right": None})
+    gravity = shape_gravity(p, WATER.capillary_length_m * 1e3)
+    angles = [fit_side(p, side, "young-laplace", capillary_px=gravity.capillary_px).angle_deg for side in SIDES]
+    assert angles == pytest.approx([70.0, 110.0], abs=0.1)
+
+
+def test_shape_gravity_without_enough_points_is_undecided():
+    right, height = cap(60, spacing=60.0)
+    assert len(right) < 8
+    gravity = shape_gravity(drop(right, height), WATER.capillary_length_m * 1e3)
+    assert gravity.capillary_px == math.inf and gravity.angle_sd_deg == {"left": math.inf, "right": math.inf}
+
+
+@pytest.mark.parametrize("beta, theta_deg, flagged", [(2.0, 120, True), (1.0, 150, True), (0.5, 90, False),
+                                                       (0.01, 120, False), (0.3, 30, False)])
+def test_circle_on_a_gravity_flattened_drop_is_flagged(beta, theta_deg, flagged):
+    right, height = young_laplace(beta, theta_deg)
+    r = fit_side(drop(right, height, foot=1.0), "right")
+    assert ("gravity_bias" in r.flags) == flagged
+    assert (theta_deg - r.angle_deg > 4.0) == flagged
+
+
+@pytest.mark.parametrize("theta_deg", [20, 90, 165])
+def test_circle_on_a_spherical_cap_is_not_flagged_for_gravity(theta_deg):
+    right, height = cap(theta_deg, base_radius=200.0 if theta_deg < 150 else 40.0)
+    for noise_px in (0.0, 0.5):
+        r = fit_side(drop(right, height, noise_px=noise_px, foot=1.0), "left")
+        assert "gravity_bias" not in r.flags
+
+
+@pytest.mark.parametrize("theta_deg", [20, 45, 70, 90])
+def test_circle_is_close_on_nearly_spherical_young_laplace_drops(theta_deg):
+    right, height = young_laplace(0.01, theta_deg, 10 * CAPILLARY_PX)
+    assert fit_side(drop(right, height), "left").angle_deg == pytest.approx(theta_deg, abs=0.2)
+
+
+@pytest.mark.parametrize("capillary_px", [None, 0.0, -5.0])
+def test_young_laplace_needs_a_capillary_length(capillary_px):
+    right, height = young_laplace(0.5, 70)
+    with pytest.raises(ValueError, match="capillary_px"):
+        fit_side(drop(right, height), "left", "young-laplace", capillary_px=capillary_px)
+
+
+def test_too_few_points_and_unknown_method_are_errors():
+    right, height = cap(60, spacing=60.0)
+    with pytest.raises(MeasurementError, match="outline points"):
+        fit_side(drop(right, height), "left")
+    right, height = cap(60)
+    with pytest.raises(ValueError, match="unknown method"):
+        fit_side(drop(right, height), "left", "ellipse")

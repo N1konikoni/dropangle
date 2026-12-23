@@ -1,0 +1,102 @@
+# Public sessile-drop image sets with reference contact angles. fetch.py downloads each file
+# that has a url from its Zenodo record and accepts it only if its SHA-256 matches; md5 is the
+# checksum Zenodo publishes for the same file. Files without a url come from Mendeley Data, which
+# refuses automated downloads: they are downloaded in a browser ("Download All") and imported with
+# fetch.py --from-zip. Their sha256 is that of the archive as downloaded on 2026-12-23;
+# content_sha256 covers the member files (see fetch.content_digest) and still matches if Mendeley
+# packs the same files differently. Licences were checked in the DataCite record of each DOI.
+
+[sorec]
+title = "Data, synthetic images and analysis scripts for \"An automated sessile-drop contact angle method and its validation on synthetic and experimental images\""
+creators = ["Omeje, Ilemona S.", "Alhassan, Moses O.", "Itina, Tatiana E."]
+year = 2026
+version = "1.0"
+doi = "10.5281/zenodo.24686695"
+record = "https://zenodo.org/records/24686695"
+license = "CC-BY-4.0"
+content = "332 synthetic grey images, 20-170 degrees, dark and mirror substrates, Bond 0.1-1.5, and a challenge set; exact angles in cases.json"
+
+[[sorec.files]]
+name = "SOREC_CA_validation_data_v2.zip"
+url = "https://zenodo.org/records/24686695/files/SOREC_CA_validation_data_v2.zip?download=1"
+bytes = 88326396
+md5 = "53672d6dfe1f62a1b8602d11db668d81"
+sha256 = "cb833cdb10d3ce59cb0421dcaa8c20731ca94db386fbd1f934462cdeb10892f1"
+
+[alkhalid]
+title = "A Physics-Based Synthetic Dataset of Sessile Drop Images with Exactly Known Contact Angles for Deep Learning"
+creators = ["Alkhalid, Farah"]
+year = 2026
+doi = "10.5281/zenodo.25303637"
+record = "https://zenodo.org/records/25303637"
+license = "CC-BY-4.0"
+content = "the record's 100-image sample (sample_subset.zip), 640 x 480, 20-160 degrees, with exact left and right angles, px/mm and volume in labels_sample.csv"
+not_fetched = "images.zip (2.47 GB, 20 000 images), masks.zip and sequences.zip; the sample is a separate file of the record"
+# Images of the sample that show a dosing needle above the drop, with a gap. Chosen by dark pixels
+# in the top three image rows that are not connected to the drop mask, then checked by eye; no
+# needle in the sample touches the drop.
+needle_above_drop = [
+    "drop_000365.png", "drop_001768.png", "drop_002135.png", "drop_002150.png",
+    "drop_002440.png", "drop_004028.png", "drop_006223.png", "drop_007430.png",
+    "drop_009383.png", "drop_009897.png", "drop_012417.png", "drop_013239.png",
+    "drop_014486.png", "drop_014801.png", "drop_016858.png", "drop_016952.png",
+    "drop_017213.png", "drop_017494.png", "drop_018174.png", "drop_018509.png",
+    "drop_018982.png", "drop_019387.png", "drop_019663.png", "drop_019671.png",
+    "drop_019839.png",
+]
+
+[[alkhalid.files]]
+name = "sample_subset.zip"
+url = "https://zenodo.org/records/25303637/files/sample_subset.zip?download=1"
+bytes = 17407140
+md5 = "8c954caa4a8cdd0b5516300fef101638"
+sha256 = "1ac3233384cbf7568d3356f7b898e10d1bd892348b7168a6b3ba437a9058597f"
+
+[haze]
+title = "Data associated with: Haze evolution in temperate exoplanet atmospheres through surface energy measurements"
+creators = ["Yu, Xinting"]
+year = 2021
+doi = "10.5281/zenodo.4695214"
+record = "https://zenodo.org/records/4695214"
+license = "MIT"
+content = "real Rame-Hart goniometer images of water and diiodomethane on haze films, mica and quartz; manual ImageJ angles per drop and shot in Excel sheets"
+
+[[haze.files]]
+name = "data_archive.zip"
+url = "https://zenodo.org/records/4695214/files/data_archive.zip?download=1"
+bytes = 213184352
+md5 = "608e1bf95f5ce13f3173973bdd16b0ac"
+sha256 = "abbdf3e85530f0acdcbfbdd353af96bfc74b07bb7e9584a036fda336be4bc612"
+
+[paired]
+title = "Paired sessile-drop contact angle measurements and analysis images from 80 water-droplet photographs"
+creators = ["Lee, Jeong-Won"]
+year = 2026
+version = "1"
+doi = "10.17632/t25zyc857h.1"
+record = "https://data.mendeley.com/datasets/t25zyc857h/1"
+license = "CC-BY-4.0"
+content = "80 water-drop photographs (640 x 480, SmartDrop instrument) with left and right angles from SmartDrop and from Cellamount scope PC v1.2.1, and both programs' analysis images"
+
+[[paired.files]]
+name = "Paired sessile-drop contact angle measurements and.zip"
+bytes = 67955808
+sha256 = "a4e363c1286db7c967409cff2f1375c3e912f7742ca5f167d998894411221f19"
+content_sha256 = "5484fdcdb0650d6725460241f7de90e667e5a402e1bef6867c1ff3f38f2e5743"
+
+[pompffe]
+title = "Contact angles of water, formamide, methylene iodine and 1-bromonaphthalene on POM and PTFE"
+creators = ["Schuster, Jonathan Maximiliano", "Rosenberger, Mario", "Schvezov, Carlos Enrique"]
+year = 2023
+version = "1"
+doi = "10.17632/8x5xdw5fm3.1"
+record = "https://data.mendeley.com/datasets/8x5xdw5fm3/1"
+license = "CC-BY-4.0"
+content = "96 photographs of 2 uL drops of four liquids on POM and PTFE, 12 per liquid and substrate, from a laboratory goniometer, and its angles in Contact angles.xlsx (one value per drop, rows not linked to image files)"
+drop_volume_ul = 2.0
+
+[[pompffe.files]]
+name = "Contact angles of water, formamide, methylene iodine and 1-bromonaphthalene on POM and PTFE.zip"
+bytes = 7408777
+sha256 = "b94f20a3bf73e7ce872ba0c68104b1873826f48cd7e9295e6baedaef4f7abddd"
+content_sha256 = "1784fb9f94b884aadee832053894f03a4e1f5344ef3d8684355b0b4903a890c4"

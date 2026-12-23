@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+title: dropangle
+abstract: "Contact angles of sessile drops from side-view images, in batches, with stated accuracy."
+authors:
+  - alias: N1konikoni
+version: "0.1.0"
+license: MIT
+repository-code: "https://github.com/N1konikoni/dropangle"
+keywords:
+  - contact angle
+  - sessile drop
+  - wettability
+  - goniometry
+  - image analysis
+  - surface characterization
