@@ -112,6 +112,8 @@ PROFILE_END_PX = 0.5
 """Walking down from the apex, a flank ends at the first point this close to the baseline, or
 earlier, within FLAT_END_PX of it, where the outline stops descending and runs along the substrate."""
 FLAT_END_PX = 3.0
+STEP_TIE = 1e-9
+"""Steps closer than this fraction of the contrast count as equal (see _step_within_background)."""
 
 
 @dataclass(frozen=True)
@@ -806,11 +808,14 @@ def _band_gray(smooth: NDArray[np.float64], x: NDArray[np.int64], y: NDArray[np.
 def _step_within_background(smooth: NDArray[np.float64], background: NDArray[np.bool_],
                             level: float) -> NDArray[np.float64]:
     """Per column, the subpixel row of the largest downward step whose both sides are background,
-    or nan where no step exceeds MERGED_MIN_STEP of the background-to-level contrast."""
+    or nan where no step exceeds MERGED_MIN_STEP of the background-to-level contrast. Of steps
+    equal within STEP_TIE of the contrast, the lowest (nearest the substrate) is taken, so that
+    rounding differences between machines do not pick another one."""
     bright = float(np.median(smooth[background]))
     step = np.full(smooth.shape, -np.inf)
     step[2:-2] = np.where(background[:-4] & background[4:], smooth[:-4] - smooth[4:], -np.inf)
-    rows = np.argmax(step, axis=0)
+    near_top = step >= step.max(axis=0) - STEP_TIE * (bright - level)
+    rows = smooth.shape[0] - 1 - np.argmax(near_top[::-1], axis=0)
     cols = np.arange(smooth.shape[1])
     strong = step[rows, cols] >= MERGED_MIN_STEP * (bright - level)
     rows = np.clip(rows, 1, smooth.shape[0] - 3)
