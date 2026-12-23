@@ -42,7 +42,7 @@ def _parser() -> argparse.ArgumentParser:
     scale.add_argument("--needle-mm", type=float, metavar="MM",
                        help="outer width of the dispensing needle visible above the drop; gives the pixel scale")
     liquid = p.add_mutually_exclusive_group()
-    liquid.add_argument("--liquid", choices=sorted(LIQUIDS), default="water",
+    liquid.add_argument("--liquid", choices=sorted(LIQUIDS),
                         help="liquid of the drops, for its density and surface tension at 20 C (default: water); "
                              "they set gravity's effect on the drop shape")
     liquid.add_argument("--density-surface-tension", type=float, nargs=2, metavar=("KG_M3", "MN_M"),
@@ -73,7 +73,7 @@ def _measure(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
                          f"tension in mN/m (1 to 1000), e.g. 998 72.8 for water; got {density:g} {tension:g}")
         liquid = Liquid(f"liquid ({density:g} kg/m3, {tension:g} mN/m)", density, tension * 1e-3)
     else:
-        liquid = LIQUIDS[args.liquid]
+        liquid = LIQUIDS[args.liquid or "water"]
     if missing := [p for p in args.paths if not Path(p).exists()]:
         parser.error(f"no such file or folder: {missing[0]}")
     files = expand_paths(args.paths)
