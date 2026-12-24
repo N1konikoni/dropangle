@@ -1,0 +1,49 @@
+name: pages
+
+# Uses the demo page in Chrome, on every branch, and puts that of main on https://n1konikoni.github.io/dropangle/
+# The repository setting Pages > Build and deployment > Source has to be "GitHub Actions".
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install ".[test]" websocket-client
+      - name: Test the page's Python side and the READMEs
+        run: python -m pytest -q tests/test_demo.py tests/test_readme.py
+      - name: Use the page in Chrome
+        run: python tools/check_demo.py
+      - name: Build
+        run: python demo/build.py site
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

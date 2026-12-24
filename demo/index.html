@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dropangle demo: what is the contact angle of this drop?</title>
+<meta name="description" content="Measure the contact angles of a sessile drop from a side-view photo, with an uncertainty and warnings. Runs in the browser; the photo stays on your computer.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="dropangle: what is the contact angle of this drop?">
+<meta property="og:description" content="Measure the contact angles of a sessile drop from a side-view photo, with an uncertainty and warnings. Runs in the browser.">
+<meta property="og:url" content="https://n1konikoni.github.io/dropangle/">
+<meta property="og:image" content="https://n1konikoni.github.io/dropangle/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 12a5.2 5.6 0 0 1 10 0z' fill='%23338ced'/%3E%3Cpath d='M0 12.7h16' stroke='%2300a888' stroke-width='1.5'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="name" href="https://github.com/N1konikoni/dropangle">dropangle</a>
+  <span id="version"></span>
+  <nav>
+    <button type="button" id="lang"></button>
+    <a href="https://github.com/N1konikoni/dropangle" data-t="source"></a>
+  </nav>
+</header>
+
+<main>
+  <h1 data-t="title"></h1>
+  <p class="lead" data-t="lead"></p>
+
+  <div class="photos" role="group" data-label-key="photos">
+    <button type="button" data-sample="clean"><img alt=""><span><b data-t="s1"></b><span data-t="s1sub"></span></span></button>
+    <button type="button" data-sample="edge"><img alt=""><span><b data-t="s2"></b><span data-t="s2sub"></span></span></button>
+    <button type="button" data-sample="gravity"><img alt=""><span><b data-t="s3"></b><span data-t="s3sub"></span></span></button>
+    <label class="own" id="drop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5m-4.5 4L12 4.5 16.5 9M5 15v4h14v-4"/></svg><span><b data-t="own"></b><span id="own-sub"></span></span><input type="file" id="file" accept=".png,.jpg,.jpeg,.bmp,.tif,.tiff,image/png,image/jpeg,image/bmp,image/tiff"></label>
+  </div>
+
+  <div class="work">
+    <section class="result" aria-live="polite">
+      <p id="reading"></p>
+      <div id="failure" hidden>
+        <p id="what-to-do"></p>
+        <p id="message" lang="en"></p>
+      </div>
+      <figure id="figure">
+        <div id="photo">
+          <img id="picture" alt="">
+          <svg id="drawing" role="img"></svg>
+          <div id="tags"></div>
+        </div>
+        <figcaption>
+          <span class="legend">
+            <span><i class="k-outline"></i><span data-t="outline"></span></span>
+            <span><i class="k-fit"></i><span data-t="fit"></span></span>
+            <span><i class="k-baseline"></i><span data-t="baseline"></span></span>
+            <label><input type="checkbox" id="drawn" checked> <span data-t="drawn"></span></label>
+          </span>
+          <span class="tabs" id="views" role="group" data-label-key="view">
+            <button type="button" data-view="drop" data-t="viewDrop"></button>
+            <button type="button" data-view="left" data-t="viewLeft"></button>
+            <button type="button" data-view="right" data-t="viewRight"></button>
+            <button type="button" data-view="whole" data-t="viewWhole"></button>
+          </span>
+        </figcaption>
+      </figure>
+      <div class="scroll"><table id="numbers"></table></div>
+      <ul id="flags"></ul>
+    </section>
+
+    <form id="settings">
+      <p class="file" id="file-name"></p>
+      <label><span data-t="liquid"></span><select id="liquid"></select></label>
+      <div class="grid" id="other" hidden>
+        <label><span data-t="density"></span><input id="density" type="number" min="100" max="30000" step="any" placeholder="998"></label>
+        <label><span data-t="tension"></span><input id="tension" type="number" min="1" max="1000" step="any" placeholder="72.8"></label>
+      </div>
+      <label><span data-t="size"></span><select id="size-kind">
+        <option value="" data-t="sizeNone"></option>
+        <option value="--volume-ul" data-t="sizeVolume"></option>
+        <option value="--scale" data-t="sizeScale"></option>
+        <option value="--needle-mm" data-t="sizeNeedle"></option>
+      </select></label>
+      <input id="size" type="number" min="0" step="any">
+      <p class="hint" data-t="sizeWhy"></p>
+      <label class="check"><input type="checkbox" id="several"> <span data-t="several"></span></label>
+      <button type="submit" id="run" data-t="run"></button>
+      <p id="status" role="status"></p>
+    </form>
+  </div>
+
+  <section class="local">
+    <h2 data-t="localTitle"></h2>
+    <p data-t="localText"></p>
+    <pre><code id="command"></code></pre>
+    <p class="actions"><button type="button" id="save-csv" data-t="saveCsv"></button></p>
+  </section>
+
+  <footer>
+    <h2 data-t="limitsTitle"></h2>
+    <p data-t="limits"></p>
+    <p><span data-t="credit"></span> <a href="https://github.com/N1konikoni/dropangle/blob/main/benchmark/LICENSE.md">CC BY 4.0</a></p>
+  </footer>
+</main>
+<script type="module" src="page.js"></script>
+</body>
+</html>

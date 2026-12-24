@@ -32,7 +32,9 @@ New:
 - One photo takes about half the time with `circle` and two thirds with `auto`.
 - The warning `size_impossible`: a drop taller than any drop of its liquid can stand, as from a mistyped
   scale, volume or needle width.
-- The documentation is a short README and guides in `docs/`.
+- The documentation is a short README, also [in Chinese](README.zh-CN.md), and guides in `docs/`.
+- A [demo page](https://n1konikoni.github.io/dropangle/) runs dropangle in the browser, on three example photos or
+  on your own, which stays on your computer.
 
 Easier to use from the command line:
 

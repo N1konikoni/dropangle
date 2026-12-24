@@ -1,11 +1,13 @@
 """B9: the README and the guides in docs/ are true: every dropangle command and Python block runs as
-written, with its shown output, and every link inside the repository leads to a file and a heading."""
+written, with its shown output, and every link inside the repository leads to a file and a heading.
+D7: the Chinese README says the same."""
 
 from __future__ import annotations
 
 import re
 import shlex
 import shutil
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -17,7 +19,8 @@ from dropangle.cli import main
 
 README = REPO / "README.md"
 GUIDES = [README, *sorted(p for p in (REPO / "docs").glob("*.md") if p.name != "SPEC.md")]
-PAGES = [*GUIDES, REPO / "CONTRIBUTING.md"]
+CHINESE = REPO / "README.zh-CN.md"
+PAGES = [*GUIDES, CHINESE, REPO / "CONTRIBUTING.md"]
 PHOTOS = ("al-8ul-2.png", "cfrp-4ul-3.png")
 """The photos the README tells a reader to save in the folder photos."""
 NOT_RUN = ("$ python -m pip install ", "$ python benchmark/", "$ python -m pytest")
@@ -123,3 +126,36 @@ def test_links_inside_the_repository(page: Path):
         target = (REPO if inside else page.parent) / path if path else page
         assert target.exists(), link
         assert not anchor or anchor in _anchors(target), link
+
+
+def test_readmes_have_the_same_commands_and_output():
+    assert [b[1:] for b in _blocks(README)] == [b[1:] for b in _blocks(CHINESE)]
+
+
+def _sections(page: Path) -> list[str]:
+    """The page's text from heading to heading, without its code blocks and the addresses of its links."""
+    text = re.sub(r"\]\([^)]*\)", "]", FENCED.sub("", page.read_text(encoding="utf-8")))
+    return re.split(r"^## .*$", text, flags=re.M)
+
+
+def test_readmes_have_the_same_figures():
+    """Section by section, as the order of words within a sentence differs, and row by row in tables."""
+    english, chinese = _sections(README), _sections(CHINESE)
+    assert len(english) == len(chinese)
+    for ours, theirs in zip(english, chinese, strict=True):
+        figures = [Counter(re.findall(r"\d+(?:\.\d+)?", text)) for text in (ours, theirs)]
+        assert figures[0] == figures[1], ours[:80]
+        rows = [[re.findall(r"\d+(?:\.\d+)?", row) for row in re.findall(r"^\|.*", text, flags=re.M)]
+                for text in (ours, theirs)]
+        assert rows[0] == rows[1]
+        code = [Counter(re.findall(r"`[^`\n]+`", text)) for text in (ours, theirs)]
+        assert code[0] == code[1]
+
+
+def test_readmes_link_to_the_same_places():
+    def places(page: Path) -> list[str]:
+        inside = [IN_REPO.fullmatch(link) for link in _links(page)]
+        links = [m[1] if m else link.removesuffix("?lang=zh") for m, link in zip(inside, _links(page), strict=True)]
+        return [link for link in links if not link.startswith("README")]
+
+    assert places(README) == places(CHINESE)

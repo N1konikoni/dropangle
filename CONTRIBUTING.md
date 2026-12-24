@@ -34,7 +34,28 @@ $ python -m ruff check .
 The tests also run every command and Python example of the README and of the guides in `docs/`, and compare the
 output. If you change what a command prints, update the text there too.
 
+`README.zh-CN.md` has the same commands, output and figures as `README.md`, and a test compares them. Change
+both.
+
 [docs/SPEC.md](docs/SPEC.md) says what each stage does and which limits the tests hold it to.
+
+## See the demo page
+
+The [demo page](https://n1konikoni.github.io/dropangle/) in `demo/` runs this package in the browser. Build it and
+open http://localhost:8000:
+
+```console
+$ python demo/build.py
+$ python -m http.server -d out/site
+```
+
+The next command uses the page in a real Chrome and compares it with what `dropangle` prints. GitHub does the same
+before it publishes the page. With `--gif docs/demo.gif --png docs/demo.png` it makes the film of the README instead.
+
+```console
+$ python -m pip install websocket-client
+$ python tools/check_demo.py
+```
 
 ## Run the benchmarks
 

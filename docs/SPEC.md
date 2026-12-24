@@ -28,7 +28,7 @@ the drop may be present.
 Out of scope, each rejected with its reason or documented: a drop cut by the frame, a light drop on
 a dark background, a camera looking down on the substrate, non-axisymmetric drops, pendant drops,
 captive bubbles, dynamic angles and video, a GUI other than the window of `dropangle pick`, in which
-the user marks a region and a baseline.
+the user marks a region and a baseline, and the [browser demo](#browser-demo-and-chinese-readme).
 
 ## Pipeline
 
@@ -171,3 +171,49 @@ Each is checked by the test suite.
   with theirs (OWRK against their earlier publication on other drops of the same materials), with
   the differences reported.
 - **C6** All v0.1 criteria still hold; the public benchmark numbers do not get worse.
+
+## Browser demo and Chinese README
+
+A visitor of the GitHub page sees within seconds what dropangle does, and tries it on a photo of their own
+without installing anything.
+
+### Scope
+
+1. **Demo page**, `demo/`, at https://n1konikoni.github.io/dropangle/. Python runs in the browser
+   (Pyodide), and `demo/app.py` hands the arguments of `dropangle measure` to the command's own code; there
+   is no second implementation of anything that is measured. Three photographs of `benchmark/images`
+   are measured when the site is built, two of them with a warning. The visitor can open or drop a photo, name
+   the liquid, give the volume, the scale or the needle width, and ask for every drop of a photo. The page shows
+   the outline, the substrate line, both angles with their uncertainty, the warnings and notes with their
+   meaning, and the same run as a command with its output. English and Chinese, desktop and phone.
+2. **Two READMEs** with the same commands, output and figures: `README.md`, no longer than before, and
+   `README.zh-CN.md`. The guides stay in English.
+3. **Publishing**, `.github/workflows/pages.yml`: the page is used in a real Chrome (`tools/check_demo.py`)
+   before it goes online. The same script records the GIF of the README.
+
+Not in it: a region of interest, a substrate line drawn by hand, surface energy, other methods than `auto`,
+a server, a Docker image. Nothing in `dropangle/` changes, so no angle does.
+
+### Acceptance criteria
+
+- **D1** On the page, the examples and a visitor's own photo give the angles, uncertainties, sizes, warnings,
+  printed table and CSV of the command. The outline, the line and the tangents lie on the photo where they were
+  measured, and the headline never calls a result with a warning free of doubt. The browser runs another build of the numerical libraries
+  (WebAssembly), so the numbers in the CSV may differ by up to 0.0001. The 48 benchmark photographs, with
+  and without their volume, differed by at most 0.00006°, and 95 of the 96 printed tables were the same; in
+  the other one an angle of 70.125° was rounded up instead of down.
+- **D2** The examples show their results before Python is loaded, and measuring them in the browser gives the
+  same.
+- **D3** A folder, a file that is no image, an unsupported type and a photo that cannot be measured each give the
+  reason and what to do, in the language of the page, never a traceback, and the next photo works.
+- **D4** Every request of the page and its worker is a GET for a file of the site, or for one of the Python
+  files on cdn.jsdelivr.net, by its plain address, so that nothing of the photo can be in it.
+- **D5** No sideways scrolling and no missing text at 1280, 768 and 375 px, light and dark, in both
+  languages; the angles on the photo are never cut off or covered; on a phone, the photo of an example is on the
+  screen; no errors in the console.
+- **D6** Every warning, note and kind of failure that the package has is explained in both languages.
+- **D7** The two READMEs have the same code blocks and the same figures, section by section, and all their
+  links lead somewhere.
+- **D8** The page is published only after D1 to D7 pass on GitHub, D1 to D5 in Chrome.
+
+D1 to D5 are checked by `tools/check_demo.py`, D6 by `test_demo.py` and D7 by `test_readme.py`.

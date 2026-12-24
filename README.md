@@ -2,13 +2,17 @@
 
 [![tests](https://github.com/N1konikoni/dropangle/actions/workflows/tests.yml/badge.svg)](https://github.com/N1konikoni/dropangle/actions/workflows/tests.yml)
 
-dropangle measures contact angles of sessile drops from side-view photos, one photo or a whole folder at a
-time. For each photo it gives the left and right angle, an uncertainty for each, a warning where the result
-may be wrong, and a picture of what it measured. It can also measure several drops in one photo and compute
-the surface free energy of the solid. It runs on Windows, macOS and Linux, from the command line or from
-Python.
+English | [简体中文](https://github.com/N1konikoni/dropangle/blob/main/README.zh-CN.md)
 
-![A water drop with its outline, the substrate line and both contact angles drawn on the photo](https://raw.githubusercontent.com/N1konikoni/dropangle/main/docs/overlay.png)
+dropangle measures contact angles of sessile drops from side-view photos, one or a whole folder at a time. For
+each photo it gives the left and right angle, an uncertainty for each, a warning where the result may be
+wrong, and a picture of what it measured. It also measures several drops in one photo and computes the surface
+free energy of the solid. It runs on Windows, macOS and Linux.
+
+**[Try it in your browser](https://n1konikoni.github.io/dropangle/)**, on your own photo too. Nothing to
+install, and the photo stays on your computer.
+
+[![The demo page measures three example photos, then one's own](https://raw.githubusercontent.com/N1konikoni/dropangle/main/docs/demo.gif)](https://n1konikoni.github.io/dropangle/)
 
 ## How accurate it is
 
@@ -48,16 +52,16 @@ These cases can give a wrong angle **without a warning**:
 - **Glare hides the foot of the drop, or the drop is translucent.** Most such results carry a warning, but not
   all. One public photograph reads 18° low without one.
 
-Two more cases usually do carry a warning. Above about 120°, glare does more harm: 57 of 59 such drops in the
-Paired photographs read low, by 12° on average. Drops that are not round seen from above can be 30° off.
+Two more cases usually carry a warning. Above about 120°, glare does more harm: the 59 such drops of the
+Paired set read 12° low on average, 57 of them low. Drops that are not round seen from above can be 30° off.
 
-Look at the picture of each drop before you use its angle.
+Check the picture of each drop before you use its angle.
 
 ## Install
 
 You need Python 3.11 or newer: `python --version` shows yours, and
 [python.org](https://www.python.org/downloads/) has the newest. If `python` is not found, try `py` on Windows
-and `python3` on macOS or Linux. Type the commands on this page without the `$`:
+and `python3` on macOS or Linux. Type the commands without the `$`:
 
 ```console
 $ python -m pip install https://github.com/N1konikoni/dropangle/archive/refs/heads/main.zip
@@ -85,9 +89,9 @@ no pixel scale: gravity was fitted to each drop's shape and no sizes are given; 
 ```
 
 `unc` is the uncertainty of the angle before it, in degrees. `results.csv` opens in Excel and has a row per
-photo. `overlays` has a picture per photo like the one above. Check there that the green line lies on the
-substrate and that the orange points sit where the drop meets it. A red box lists warnings; a gray one lists
-notes, which are no reason to worry.
+photo. `overlays` has a [picture](https://github.com/N1konikoni/dropangle/blob/main/docs/overlay.png) per
+photo. Check there that the green line lies on the substrate and that the orange points sit where the drop
+meets it. A red box lists warnings; a gray one lists notes, which are no reason to worry.
 
 If you know the drop volume, give it. dropangle then knows how much gravity flattens the drop, and adds the
 drop's size. Compare the size with your drop: it shows a mistyped volume or scale.

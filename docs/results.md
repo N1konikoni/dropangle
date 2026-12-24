@@ -63,7 +63,7 @@ in `left:uncertain`.
 | `uncertain` | the uncertainty of this side is above 4° |
 | `asymmetric` | left and right differ by more than 10° |
 | `one_side_failed` | only one side could be measured; the mean is that side |
-| `gravity_uncertain` | without a volume or scale, the shape leaves gravity's effect open by more than 2°; give one |
+| `gravity_uncertain` | without a volume or scale, the shape alone does not fix gravity's effect, which leaves the angle uncertain by more than 2°; give a volume or a scale |
 | `gravity_bias` | `circle` only: gravity flattens this drop, so the circle reads low; use `auto` |
 | `large_foot` | the flatter foot of the outline is taller than 24 % of the drop; the angle right at the substrate may differ a lot |
 | `poor_fit` | the fit misses the outline by more than 1.5 px |
