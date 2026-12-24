@@ -21,7 +21,7 @@ from .types import (
     Silhouette,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 __all__ = ["LIQUIDS", "METHOD_CHOICES", "METHODS", "WATER", "Baseline", "BaselinePoints", "Failure", "Liquid",
            "Measurement", "MeasurementError", "Method", "Profile", "Roi", "Side", "SideResult", "Silhouette",

@@ -152,12 +152,16 @@ gives the angles of the whole image. A tighter one can move them, which the warn
 reaches outside an image fails that image. A region no larger than 1600 px a side is measured at
 full resolution, which keeps the detail of a small drop in a large frame.
 
+A drop cut by the frame or by a region fails when nothing but dust stays whole beside it. A whole
+drop beside a larger cut one is measured, with the warning `larger_drop_cut`.
+
 `--baseline XA YA XB YB` uses the line through two points on the substrate line instead of
 fitting one. The points must be at least 10 px apart and the line tilted 15 degrees or less. Each
 point counts as exact to 1 px, so place them on either side of the drop and well apart: from two
 points close together, or on one side, the error grows towards the contact points and the
-uncertainty says so. A line well off the substrate edge that dropangle sees beside the drop gets the
-warning `baseline_off_edge`. Where a dark band just above it stops the outline short of the line,
+uncertainty says so. dropangle compares the line with the substrate edge it sees beside the drop: a
+few px between them widen the uncertainty, and a line farther off gets the warning
+`baseline_off_edge`. Where no edge can be found, nothing checks the line, so look at the overlay. Where a dark band just above it stops the outline short of the line,
 the angle is extrapolated down to it and the side's uncertainty grows with the gap. Give the
 baseline by hand when an image fails with "no substrate edge found" or "no straight substrate edge
 found beside the drop", and when the contact line lies in a bright glow band (see
@@ -263,15 +267,21 @@ neighbour's foot to its right neighbour's, as with a region of interest. The dro
 from the left, `IMAGE#1`, `IMAGE#2` and so on, with one CSV row each, and their overlays are saved
 as `IMAGE_drop1_overlay.png`, `IMAGE_drop2_overlay.png`. A drop cut by the frame, or touching a
 neighbour with no substrate seen between them, gets a failed row with the reason; the other drops
-are still measured. A given region limits the search to it, and a given baseline serves every drop
-of the image.
+are still measured. Dark objects under 40 px wide are left out as dust when they have less than a
+tenth of the largest drop's area. A given region limits the search to it, and a given baseline serves
+every drop of the image.
+
+`--volume-ul` is the volume of each drop. One image has one scale, so when the volume gives the drops
+scales more than 3 % apart they do not all have that volume, and each gets the warning
+`scales_disagree`: give `--scale` for drops of different size.
 
 Each side's substrate line is fitted on the substrate from 10 to 50 px beyond the contact point
 (more for drops over 500 px wide), so neighbours need room between them. On drops of
 `benchmark/images` set side by side and measured with `circle`, 140 px or more between the contact
-points of neighbours keep the angles within 0.06 degrees of each drop measured alone. Closer drops
-may get a line fitted on one side only, which the warning `near_neighbour` marks; give the
-baseline for drops that close.
+points of neighbours keep the angles within 0.06 degrees of each drop measured alone; 40 px of clean
+substrate between their feet keep them within 0.7. Closer drops may get a line fitted on one side
+only, which the warnings `baseline_one_side` and `near_neighbour` mark; give the baseline for drops
+that close.
 
 In Python, `measure_drops` takes the options of `measure` and returns one `Measurement` or
 `Failure` per drop; `measure_many(..., all_drops=True)` does the same for a batch.
@@ -455,8 +465,11 @@ prints only warnings.
 | `one_side_failed` | only one side could be fitted |
 | `roi_cuts_substrate` | the region of interest cuts off part of the substrate that the baseline is fitted on; leave about 80 px beside each contact point |
 | `roi_moves_baseline` | the whole image's substrate line does not serve inside the region, so one found inside it alone was used |
+| `baseline_one_side` | a straight substrate edge was found on one side of the drop only, and its line carried across; the angle on the other side can be off by more than its uncertainty |
 | `baseline_off_edge` | the given baseline lies further from the substrate edge seen beside the drop than its uncertainty |
-| `near_neighbour` | `--all-drops` only: a neighbouring drop leaves too little substrate beside this one, so its substrate line was fitted on one side only |
+| `larger_drop_cut` | a larger dark object is cut by the frame or the region; the angles are those of the smaller whole drop |
+| `near_neighbour` | `--all-drops` only: a neighbouring drop leaves too little substrate beside this one, hence `baseline_one_side` |
+| `scales_disagree` | `--all-drops` with `--volume-ul` only: the drops of the image cannot all have that volume, so sizes, and angles through gravity, are off |
 | `poor_fit`, `few_points`, `angle_out_of_range` | the fit misses the outline by more than 1.5 px RMS, uses fewer than 15 points, or lies outside 5 to 175 degrees |
 
 | note | meaning |
@@ -470,8 +483,8 @@ prints only warnings.
 
 The three baseline notes that dropangle finds itself raise the side's uncertainty by how far the
 contact line may be off, so they turn into `uncertain` where it matters for the angle. A given
-baseline counts as exact to 1 px at its two points, less where the drop lies outside them or the
-outline stops short of the line.
+baseline counts as exact to 1 px at its two points, less where the drop lies outside them, the
+outline stops short of the line or the line misses the substrate edge seen.
 
 ## Accuracy
 
@@ -483,7 +496,7 @@ integration does not download them and checks the 48 photographs and the synthet
 
 | dataset | images | dropangle `auto` MAE | `circle` MAE | other tool |
 |---|---|---|---|---|
-| SOREC, 20 to 170 deg, no scale given | 290 | **0.62** | 7.33 | SOREC analyzer v2.2: 1.93 |
+| SOREC, 20 to 170 deg, no scale given | 290 | **0.62** | 7.32 | SOREC analyzer v2.2: 1.93 |
 | Alkhalid, 20 to 160 deg, with the dataset's scale | 100 | **0.20** | 3.03 | |
 | Alkhalid, no scale given | 100 | **0.24** | 3.03 | |
 
@@ -492,11 +505,11 @@ numbers are agreement, not error. Mean angle, images in scope:
 
 | dataset | images | measured | dropangle `auto` vs reference, MAE | the references among themselves |
 |---|---|---|---|---|
-| Haze: water and diiodomethane, ImageJ | 267 | 197 | 5.3 | ImageJ circle vs ellipse: 1.8 |
+| Haze: water and diiodomethane, ImageJ | 267 | 196 | 5.3 | ImageJ circle vs ellipse: 1.8 |
 | POM/PTFE: four liquids, goniometer | 96 | 92 | 5.2 vs the mean of 12 drops | drops vs their mean: 2.2 |
 | Paired: water, 90 to 180 deg, SmartDrop | 80 | 69 | 12.5 | Cellamount vs SmartDrop: 3.9 |
 
-Most of the 70 Haze failures are images with several drops (46, which need `--all-drops`) or a drop
+Most of the 71 Haze failures are images with several drops (46, which need `--all-drops`) or a drop
 cut by the frame or joined to one that is (17); most of the rest, and the largest
 differences, are quartz and mica images taken with the camera looking down on the substrate.
 dropangle reads above these references, most on diiodomethane, the densest liquid (about 6

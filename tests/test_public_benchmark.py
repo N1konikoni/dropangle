@@ -40,12 +40,12 @@ class Target:
 TARGETS = {
     ("sorec", "auto"): Target(mae=0.65, failed=0),
     ("alkhalid", "auto"): Target(mae=0.25, failed=1),
-    ("haze", "auto"): Target(mae=5.35, failed=70, reference="ImageJ ellipse"),
+    ("haze", "auto"): Target(mae=5.35, failed=71, reference="ImageJ ellipse"),
     ("paired", "auto"): Target(mae=12.5, failed=11, reference="SmartDrop"),
     ("pompffe", "auto"): Target(mae=5.25, failed=4, reference="goniometer, mean of 12 drops"),
     ("sorec", "circle"): Target(mae=7.35, failed=0),
     ("alkhalid", "circle"): Target(mae=3.05, failed=1),
-    ("haze", "circle"): Target(mae=5.55, failed=71, reference="ImageJ ellipse"),
+    ("haze", "circle"): Target(mae=5.55, failed=72, reference="ImageJ ellipse"),
     ("paired", "circle"): Target(mae=18.8, failed=12, reference="SmartDrop"),
     ("pompffe", "circle"): Target(mae=3.95, failed=4, reference="goniometer, mean of 12 drops"),
     ("alkhalid", "young-laplace"): Target(mae=0.25, failed=1),
@@ -53,7 +53,8 @@ TARGETS = {
 }
 """pompffe auto was 5.2 in 0.1.0, when a side of POM formamida (3) and of POM water (11) failed by chance
 of the iteration. Both are now measured, badly (the outline there holds a piece of the substrate edge),
-with poor_fit and uncertain."""
+with poor_fit and uncertain. haze may fail one photograph more than in 0.2.0: in quartz_water_3-3.png a
+speck was measured beside a larger object that the border cuts."""
 
 KNOWN_SILENT = {
     ("haze", "600K_1000x/112216_600K_1000xplasma/water-2-1.bmp"):

@@ -20,6 +20,8 @@ that the drop's size in pixels stays in the range the pixel tolerances were set 
 to 1280 px). Benchmark images upscaled to 2560 to 5120 px then read within 0.1 degrees of the
 originals. Crop around the drop to keep its detail in a very large image."""
 
+ROUND_OFF = 1e-6
+"""Float images may leave [0, 1] by this much: rotating or resizing one leaves values like 1 + 2e-16."""
 _LUMA = np.array([0.299, 0.587, 0.114])
 
 
@@ -55,7 +57,8 @@ def as_gray(image: NDArray) -> NDArray[np.float64]:
 
     Accepts 2-D gray or 3-D (H, W, 3|4) colour arrays of any integer or float dtype; integer
     images are divided by their dtype's maximum (for 16-bit data whose values stay below 1024,
-    4096 or 16384, by that 10, 12 or 14-bit maximum), float images must already lie in [0, 1].
+    4096 or 16384, by that 10, 12 or 14-bit maximum), float images must already lie in [0, 1], up to
+    the round-off of an interpolation (ROUND_OFF), which is clipped.
     Raises MeasurementError otherwise.
     """
     a = np.asarray(image)
@@ -81,8 +84,9 @@ def as_gray(image: NDArray) -> NDArray[np.float64]:
         a = a.astype(np.float64)
         if not np.isfinite(a).all():
             raise MeasurementError("image contains NaN or infinite values")
-        if a.size and (a.min() < 0.0 or a.max() > 1.0):
-            raise MeasurementError(f"float image values must lie in [0, 1], found {a.min():.3g} to {a.max():.3g}")
+        if a.size and (a.min() < -ROUND_OFF or a.max() > 1.0 + ROUND_OFF):
+            raise MeasurementError(f"float image values must lie in [0, 1], found {a.min():.6g} to {a.max():.6g}")
+        a = np.clip(a, 0.0, 1.0)
     else:
         raise MeasurementError(f"unsupported image dtype {a.dtype}")
     gray = a @ _LUMA if rgb else a

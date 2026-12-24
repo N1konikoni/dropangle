@@ -42,7 +42,8 @@ def _parser() -> argparse.ArgumentParser:
     scale.add_argument("--scale", type=float, metavar="PX_PER_MM",
                        help="pixel scale; adds base width, height and volume")
     scale.add_argument("--volume-ul", type=float, metavar="UL",
-                       help="drop volume in microlitres, the same for every image; gives the pixel scale")
+                       help="volume of each drop in microlitres, the same for every image; gives the pixel scale "
+                            "(with several drops of different size in an image, give --scale instead)")
     scale.add_argument("--needle-mm", type=float, metavar="MM",
                        help="outer width of the dispensing needle visible above the drop; gives the pixel scale")
     liquid = p.add_mutually_exclusive_group()

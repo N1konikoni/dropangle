@@ -12,6 +12,7 @@ from test_silhouette import render_cap
 
 from dropangle.api import Failure, measure, measure_drops, measure_many
 from dropangle.imageio import read_gray
+from dropangle.results import warnings
 from dropangle.silhouette import find_drops
 from dropangle.types import Measurement, MeasurementError
 
@@ -107,13 +108,47 @@ def test_a_neighbour_closer_than_the_baseline_needs_is_flagged():
     results = measure_drops(caps(170.0, 346.0), method="circle")
     assert all(isinstance(r, Measurement) for r in results)
     for m in results:
-        assert "near_neighbour" in m.flags and math.isnan(m.baseline.side_gap_px)
+        assert {"near_neighbour", "baseline_one_side"} <= set(warnings(m)) and math.isnan(m.baseline.side_gap_px)
     roomy = measure_drops(caps(130.0, 500.0), method="circle")
     assert all("near_neighbour" not in m.flags and np.isfinite(m.baseline.side_gap_px) for m in roomy)
     given = measure_drops(caps(170.0, 346.0), method="circle", baseline=((0.0, 330.0), (639.0, 330.0)))
     for m in given:
         assert "baseline_given" in m.flags and "near_neighbour" not in m.flags
         assert m.left.angle_deg == pytest.approx(60.0, abs=0.5) and m.right.angle_deg == pytest.approx(60.0, abs=0.5)
+
+
+def test_one_volume_for_drops_of_different_size_is_flagged():
+    """One image has one scale: the volume of one drop given to the other makes its scale, sizes and
+    gravity wrong. Drops of the same size agree, and so do any drops with the scale itself."""
+    unequal = np.minimum(render_cap(110, half_base=50.0, contact=(150.0, 330.0)).image,
+                         render_cap(110, half_base=90.0, contact=(450.0, 330.0)).image)
+    results = measure_drops(unequal, volume_ul=8.0)
+    assert len(results) == 2 and all("scales_disagree" in warnings(m) for m in results)
+    assert results[0].scale_px_per_mm < 0.7 * results[1].scale_px_per_mm
+    assert not any("scales_disagree" in m.flags for m in measure_drops(unequal, scale_px_per_mm=40.0))
+    assert not any("scales_disagree" in m.flags for m in measure_drops(caps(130.0, 500.0), volume_ul=8.0))
+
+
+def test_a_small_drop_beside_a_large_one_is_measured_and_dust_is_not():
+    """The small drop has 5 % of the large one's area. The upright hair is 20 px wide, and larger than it."""
+    image = np.minimum(render_cap(90, half_base=150.0, contact=(220.0, 330.0), shape=(480, 1000)).image,
+                       render_cap(60, half_base=55.0, contact=(560.0, 330.0), shape=(480, 1000)).image)
+    image[200:332, 800:820] = 0.08
+    results = measure_drops(image, method="circle")
+    assert len(results) == 2
+    for m, angle in zip(results, (90.0, 60.0), strict=True):
+        assert m.left.angle_deg == pytest.approx(angle, abs=0.6) and m.right.angle_deg == pytest.approx(angle, abs=0.6)
+        assert warnings(m) == ()
+
+
+def test_a_region_that_cuts_the_substrate_beside_several_drops_is_flagged():
+    image = caps(200.0, 600.0, shape=(480, 800))
+    tight = measure_drops(image, method="circle", roi=(90, 0, 710, 480))
+    assert ["roi_cuts_substrate" in warnings(m) for m in tight] == [True, True]
+    one = measure_drops(image, method="circle", roi=(90, 0, 800, 480))
+    assert ["roi_cuts_substrate" in warnings(m) for m in one] == [True, False]
+    given = measure_drops(image, method="circle", roi=(90, 0, 710, 480), baseline=((0.0, 330.0), (799.0, 330.0)))
+    assert not any("roi_cuts_substrate" in m.flags for m in given), "no substrate edge is needed"
 
 
 def test_a_region_of_interest_limits_the_drops():

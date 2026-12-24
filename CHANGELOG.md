@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.1
+
+Results that could be wrong without a warning now carry one, or fail:
+
+- `--all-drops` with `--volume-ul` on drops of different size: `scales_disagree` on each of them.
+- A baseline fitted on one side of the drop only: `baseline_one_side`, also without `--all-drops`.
+- A region of interest drawn tight around several drops: `roi_cuts_substrate`, as for one drop.
+- A given baseline a few px above or below the substrate edge seen: the distance now counts in the
+  uncertainty.
+- A drop cut by the frame or by a region of interest next to a speck or a much smaller drop: it fails
+  as cut instead of measuring the small object. A smaller whole drop beside a larger cut one is
+  measured with `larger_drop_cut`.
+
+And with several drops:
+
+- `--all-drops` measures small drops beside a large one (from 40 px wide), which it left out before.
+- Dust beside a small drop no longer makes it fail with "found 2 drops".
+
+- Fixed: float images with round-off outside [0, 1], as rotating or resizing leaves, were refused.
+- Fixed: surface energies whose angles no solid can give together, and spreadsheets with text or
+  semicolons in the angle columns, are now reported.
+
 ## 0.2.0
 
 - Region of interest and manual baseline: `measure(..., roi=(x0, y0, x1, y1), baseline=((xa, ya),

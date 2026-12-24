@@ -23,6 +23,8 @@ FLAGS = {
                            "how much the contact line may be off",
     "roi_cuts_substrate": "the region of interest cuts off part of the stretch of substrate beside the drop that the "
                           "baseline is fitted on, on one side or both, although the image goes on there",
+    "larger_drop_cut": "a dark object larger than the drop measured is cut by the frame or the region of interest: "
+                       "the angles are those of the smaller whole drop",
 }
 """Flags that find_silhouette puts on Silhouette.flags, with what they mean."""
 
@@ -49,7 +51,13 @@ each other towards its tip (none of the 97 needles on the public photographs and
 NEEDLE_MARGIN_PX = 2
 """Outline points this close to a needle are left out."""
 SECOND_DROP_AREA = 0.1
-"""Another object on the substrate with at least this fraction of the drop's area is a second drop."""
+"""Another object on the substrate with at least this fraction of the drop's area is a second drop. A
+whole object with less than this fraction of the area of one that a border cuts is dust beside a cut
+drop, not the drop to measure."""
+SMALL_DROP_PX = 40
+"""find_drops also lists a whole object this wide (more than CUT_PX above the substrate line), however
+small it is beside the largest drop: rendered drops from 60 px wide on, alone in their image, read
+within 1 degree. The dust on the public photographs is less than 20 px wide."""
 JOINED_DIP = (6.0, 0.25)
 """Drops seen one in front of the other join into one dark object. find_drops parts it where its
 top dips more than max(px, fraction * height of the lower peak) below the peaks on both sides,
@@ -171,6 +179,8 @@ class Surroundings:
     image        the image around the region, on the region's grid: the rows above it, SOFT_EDGE_ROWS
                  below it and half its width on each side of it, as far as the image goes.
     offset       the column and the row of image where the region starts.
+    drop         first and last column (Drop.columns) in the region of the drop to measure there, when
+                 find_drops has told it from what else the region shows; None to look for one drop.
     """
 
     level: float
@@ -180,6 +190,7 @@ class Surroundings:
     joined: bool
     image: NDArray[np.float64]
     offset: tuple[int, int] = (0, 0)
+    drop: tuple[int, int] | None = None
 
     def above(self, width: int) -> NDArray[np.bool_]:
         """The dark pixels of the rows above a region of this width."""
@@ -244,22 +255,23 @@ def find_silhouette(gray: NDArray[np.float64], *, smoothing_px: float = SMOOTHIN
                     substrate line replace gray's own, and the rows above gray tell a needle from the
                     top of a drop that the region cuts.
     substrate_line  a baseline known beforehand: it replaces the rough substrate line fitted to the
-                    column edges, which then need not be found, and Silhouette.flags stays empty
-                    (no baseline is fitted). When the drop cannot be found above it, because a band
+                    column edges, which then need not be found, and Silhouette.flags says nothing
+                    about a baseline (none is fitted). When the drop cannot be found above it, because a band
                     darker than the iso level lies over it and joins the drop to the image borders
                     (a glow or shadow band above the contact line), the rough line fitted to the
                     column edges, the top of that band, is used instead, and the outline ends there.
 
     Raises MeasurementError when no drop is found, the drop touches the left, right or top
-    image border, more than one drop-like object is present, or the drop is light on a dark
-    background.
+    image border, more than one drop-like object is present, the only whole object is smaller than
+    SECOND_DROP_AREA of one that a border cuts, or the drop is light on a dark background.
     """
     try:
         return _silhouette(gray, smoothing_px, around, substrate_line)
     except MeasurementError as exc:
         if substrate_line is not None:
             try:
-                return replace(_silhouette(gray, smoothing_px, around, None), flags=())
+                found = _silhouette(gray, smoothing_px, around, None)
+                return replace(found, flags=tuple(f for f in found.flags if f == "larger_drop_cut"))
             except MeasurementError:
                 pass
         if isinstance(exc, _CutByRegion):
@@ -294,12 +306,12 @@ def find_drops(gray: NDArray[np.float64], *, smoothing_px: float = SMOOTHING_PX,
     """Every drop on the substrate, whole or cut by the frame, from left to right.
 
     The scene is the one find_silhouette works on, with the same around and substrate_line: a drop
-    is a dark object resting on the rough substrate line, at least MIN_DROP_HEIGHT_PX high, and
-    not smaller than SECOND_DROP_AREA of the largest whole one (smaller objects are dust and are
-    left out). An object whose top dips between two peaks is two drops seen one in front of the
-    other (JOINED_DIP), which touch. A needle from the top border is not part of any drop, and an
-    object that reaches both the top border and a side border is the frame (a dark band down its
-    side, as in most of the benchmark photographs), not a drop.
+    is a dark object resting on the rough substrate line, at least MIN_DROP_HEIGHT_PX high, that has
+    SECOND_DROP_AREA of the area of the largest whole one or, whole itself, is SMALL_DROP_PX wide
+    (anything smaller is dust and is left out). An object whose top dips between two peaks is two
+    drops seen one in front of the other (JOINED_DIP), which touch. A needle from the top border is
+    not part of any drop, nor is the frame (_is_frame: a dark band down a side of the image, as in
+    most of the benchmark photographs).
 
     Raises MeasurementError when there is no substrate edge, too little contrast or no drop.
     """
@@ -308,11 +320,11 @@ def find_drops(gray: NDArray[np.float64], *, smoothing_px: float = SMOOTHING_PX,
     scene = _scene(smooth, level, substrate_line, around)
     needle = _find_needle(scene, around)
     labels, objects = _objects(scene, needle)
-    parts = [part for o in objects for part in _parts(scene, labels, o)
-             if not ("top" in part.borders and {"left", "right"} & set(part.borders))]
+    parts = [part for o in objects for part in _parts(scene, labels, o) if not _is_frame(part, scene, around)]
     whole = [p.area for p in parts if not p.borders]
     largest = max(whole or [p.area for p in parts], default=0)
-    parts = sorted((p for p in parts if p.area >= SECOND_DROP_AREA * largest), key=lambda p: p.bbox[0])
+    parts = sorted((p for p in parts if p.area >= SECOND_DROP_AREA * largest
+                    or not p.borders and p.bbox[2] - p.bbox[0] + 1 >= SMALL_DROP_PX), key=lambda p: p.bbox[0])
     if not parts:
         raise MeasurementError("no drop found: nothing dark rises above the substrate edge")
     rows_total, width = smooth.shape
@@ -377,7 +389,7 @@ def _silhouette(gray: NDArray[np.float64], smoothing_px: float, around: Surround
     level, dark = _iso_level(smooth) if around is None else (around.level, around.dark)
     scene = _scene(smooth, level, substrate_line, around)
     needle = _find_needle(scene, around)
-    drop = _find_drop(scene, needle, around)
+    drop, cut = _find_drop(scene, needle, around)
     if around is not None and substrate_line is None:
         _check_room_below(scene, drop, around)
     outline = _drop_outline(scene, drop, dark, needle)
@@ -385,10 +397,13 @@ def _silhouette(gray: NDArray[np.float64], smoothing_px: float, around: Surround
     x0, y0, x1, _ = drop.bbox
     y1 = int(np.ceil(scene.line_y(np.array([x0, x1])).max()))
     silhouette = Silhouette(outline=outline, level=level, bbox=(x0, y0, x1, min(y1, height - 1)),
-                            image_shape=(height, width), needle_width_px=None if needle is None else needle.width_px)
+                            image_shape=(height, width), needle_width_px=None if needle is None else needle.width_px,
+                            flags=("larger_drop_cut",) if cut is not None and cut.area > drop.area else ())
     if substrate_line is not None:
         return silhouette
-    flags = ("roi_cuts_substrate",) if around is not None and _cuts_windows(scene, outline, around) else ()
+    flags = silhouette.flags
+    if around is not None and _cuts_windows(scene, outline, around):
+        flags = ("roi_cuts_substrate", *flags)
     try:
         flags = _fit_baseline(gray, silhouette, around)[1] + flags
     except MeasurementError:
@@ -842,13 +857,35 @@ def _rough_line(edge_y: NDArray[np.float64]) -> tuple[float, float, int]:
     return float(slope_best), float(intercept_best), int(on.sum())
 
 
-def _find_drop(scene: _Scene, needle: _Needle | None, around: Surroundings | None) -> _Object:
-    """The one whole drop; the error for a cut one says whether the image or the region cuts it (a dark
-    object at the left, right and top borders at once is the dark background of a light drop)."""
+def _is_frame(obj: _Object, scene: _Scene, around: Surroundings | None) -> bool:
+    """Whether the object is the dark frame down a side of the image, not a drop: it reaches both the
+    top border and a side border. In a region, borders that only the region puts do not tell; there the
+    column at the side border must stay dark up to the top of the image."""
+    sides = [column for name, column in (("left", 0), ("right", -1)) if name in obj.borders]
+    if "top" not in obj.borders or not sides:
+        return False
+    if around is None or "top" not in around.goes_on(scene.smooth.shape):
+        return True
+    above = around.above(scene.smooth.shape[1])
+    return any(bool(above[:, column].all()) for column in sides)
+
+
+def _find_drop(scene: _Scene, needle: _Needle | None, around: Surroundings | None) -> tuple[_Object, _Object | None]:
+    """The one whole drop, and the largest object other than the frame (_is_frame) that a border cuts,
+    or the drop that around names, and None.
+    A whole object that is dust beside the cut one (SECOND_DROP_AREA) is no drop. The error for a cut
+    drop says whether the image or the region cuts it (a dark object at the left, right and top borders
+    at once is the dark background of a light drop)."""
     objects = _objects(scene, needle)[1]
     inner = sorted((o for o in objects if not o.borders), key=lambda o: o.area, reverse=True)
-    if not inner:
-        cut = max((o for o in objects if o.borders), key=lambda o: o.area, default=None)
+    if around is not None and around.drop is not None:
+        named = [o for o in inner if o.bbox[0] <= around.drop[1] and o.bbox[2] >= around.drop[0]]
+        if named:
+            return named[0], None
+    beside = max((o for o in objects if o.borders and not _is_frame(o, scene, around)), key=lambda o: o.area,
+                 default=None)
+    if not inner or beside is not None and inner[0].area < SECOND_DROP_AREA * beside.area:
+        cut = beside if inner else max((o for o in objects if o.borders), key=lambda o: o.area, default=None)
         if cut is None:
             raise MeasurementError("no drop found: nothing dark rises above the substrate edge")
         borders = " and ".join(cut.borders)
@@ -867,7 +904,7 @@ def _find_drop(scene: _Scene, needle: _Needle | None, around: Surroundings | Non
         raise MeasurementError(f"found {1 + len(others)} drops on the substrate (at {where}); dropangle measures "
                                f"one drop per image: measure_drops (dropangle measure --all-drops) measures each "
                                f"of them, or crop the image to one drop")
-    return drop
+    return drop, beside
 
 
 def _objects(scene: _Scene, needle: _Needle | None) -> tuple[NDArray[np.int32], list[_Object]]:

@@ -1,0 +1,5 @@
+prune tests
+prune benchmark
+prune docs
+prune tools
+prune .github

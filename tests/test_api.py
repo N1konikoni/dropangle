@@ -219,7 +219,7 @@ def test_silhouette_flags_say_how_the_baseline_was_placed(stub_pipeline):
     stub_pipeline["silhouette"] = replace(stub_pipeline["silhouette"], flags=("outline_gap",))
     assert measure("drop.png", method="circle").flags == ("outline_gap",)
     stub_pipeline.update(residual_px=float("nan"), side_gap_px=float("nan"))
-    assert measure("drop.png", method="circle").flags == ("outline_gap",)
+    assert measure("drop.png", method="circle").flags == ("outline_gap", "baseline_one_side")
     stub_pipeline["silhouette"] = replace(stub_pipeline["silhouette"], flags=("baseline_from_gap_tips",))
     assert measure("drop.png").flags == ("gravity_unknown", "baseline_from_gap_tips")
     stub_pipeline["silhouette"] = replace(stub_pipeline["silhouette"], flags=())
@@ -251,7 +251,7 @@ def test_needle_width_gives_the_scale(stub_pipeline):
     ({"right": "too few points"}, ("one_side_failed",)),
     ({"left": "too few points", "residual_px": 2.5}, ("baseline_residual", "one_side_failed")),
     ({"side_gap_px": 12.0}, ("baseline_sides_disagree",)),
-    ({"side_gap_px": float("nan"), "residual_px": 1.9}, ()),
+    ({"side_gap_px": float("nan"), "residual_px": 1.9}, ("baseline_one_side",)),
     ({"left_x": 25.0}, ("near_border",)),
     ({"left_x": 31.0, "right_x": 568.0}, ()),
     ({"right_x": 575.0, "left": "too few points"}, ("near_border", "one_side_failed")),

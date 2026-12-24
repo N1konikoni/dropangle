@@ -74,19 +74,26 @@ LARGE_FOOT_FRACTION = 0.24
 of the drop height flags "large_foot": the angle is extrapolated from above it and can be far from the
 slope of the outline at the contact line, and whether the foot is optical or physical cannot be told
 from the image. The 48 benchmark images, whose feet are optical, reach 0.217."""
+ONE_SIDE = "baseline_one_side"
+"""measure flags a measurement "baseline_one_side" when a straight substrate edge was found on one side
+of the drop only (Baseline.side_gap_px is nan): the line, and its tilt, are carried across the drop
+from there, so the angles, the one on the other side above all, can be off by more than their
+uncertainty."""
 NEAR_NEIGHBOUR = "near_neighbour"
-"""measure_drops flags a drop "near_neighbour" when a neighbour's foot lies closer to its own than
-the stretch of substrate its baseline is fitted on, and the substrate line beside it could then be
-fitted on the other side only (Baseline.side_gap_px is nan): the line, and its tilt, are carried
-across the drop from one side. On the 48 benchmark drops set side by side in pairs and triples
-(methods auto and circle), with 140 px or more between the contact points of neighbours the angles
-stay within 0.09 degrees of each drop measured alone; with 50 to 100 px the line is fitted on a
-shorter stretch and they stay within 0.75 (one drop at 50 px, 1.2 off, has the flag); from about
-40 px down most drops get a one-sided line,
-are off by up to 7 degrees (14 for one drop also flagged "asymmetric"), more than their
-uncertainty, and get this flag, or fail when neither side leaves room for a line. No drop without
-the flag was off by more than its uncertainty. A given baseline (measure's baseline) avoids all
-this. Where no substrate is seen between two drops at all, both fail as touching."""
+"""measure_drops flags a drop "near_neighbour" besides "baseline_one_side" (ONE_SIDE) when a neighbour's
+foot lies closer to its own than the stretch of substrate its baseline is fitted on, so that the
+neighbour is why. With a copy of its own drop pasted beside the drop of a photograph (the 48 benchmark
+images and 76 of Haze, circle), 40 px or more of free substrate between the feet leave the angles
+within 0.7 degrees of the drop alone, 52 px or more within 0.2; with 16 and 28 px they move by up to
+11 degrees, and every side that moves by more than its uncertainty is flagged. A given baseline
+(measure's baseline) avoids this. Where no substrate is seen between two drops at all, both fail as
+touching."""
+SCALE_SPREAD = 0.03
+"""One image has one pixel scale. measure_drops takes volume_ul as the volume of each drop, and flags
+every drop of the image "scales_disagree" when the scales that follow from it differ by more than this
+fraction: the drops do not all have that volume, and sizes, and angles that gravity acts on, are
+off. A scale 5 % off moves a rendered 24 uL drop of 110 degrees by 0.8 degrees and a 30 uL drop of 140
+degrees by 1.7; 3 % is what volumes 5 % off in opposite directions give."""
 ROI_MOVES_BASELINE = "roi_moves_baseline"
 """measure flags a region of interest "roi_moves_baseline" when the drop cannot be measured there by
 the substrate line of the whole image, and is measured by one that only the region shows: without
@@ -112,12 +119,15 @@ auto's move by more than their uncertainty, those without a warning by 1.2 times
 with a height_sd_px of 1)."""
 OFF_EDGE_PX = 4.0
 OFF_EDGE_SDS = 2.0
-"""A given baseline is flagged "baseline_off_edge" when it passes a contact point farther than
-max(OFF_EDGE_PX, OFF_EDGE_SDS * height_sd_px), with the larger height_sd_px of the two lines, from the
-baseline fitted to the image itself: farther than the uncertainty accounts for. No flag when no
-baseline can be fitted. On the 48 benchmark images no line up to 3 px off the fitted one has it, and
-every line 5 px or more above; below the edge the outline ends above the line, and height_sd_px grows
-instead. Of the 80 Paired photographs with their Cellamount baselines, one has it."""
+"""The image itself is the check on a given baseline, where a baseline can be fitted to it. Up to
+max(OFF_EDGE_PX, OFF_EDGE_SDS * height_sd_px) from that one at a contact point, with the larger
+height_sd_px of the two lines, the given baseline's height_sd_px of 1 grows by the distance (in
+quadrature), less what the fitted one is itself uncertain by beyond 1 px: either line may be the right
+one. Farther away it is flagged "baseline_off_edge", and its uncertainty does not account for the
+distance. With lines 1 to 6 px above or below the edge, every side of the 48 benchmark images then
+lies within its uncertainty of the fitted line's angle or has a warning, and the sides of rendered
+caps of 20 to 140 degrees without a warning are off by 1.08 times their uncertainty at most. Of the 80
+Paired photographs with their Cellamount baselines, one is flagged."""
 
 
 @dataclass(frozen=True)
@@ -187,10 +197,10 @@ def measure(image: PathLike | ArrayLike, *, method: MethodChoice = "auto", scale
                      pixels (overrides.check_baseline). The line through them replaces the fitted
                      baseline, and the rough substrate line the outline is cut at (see
                      silhouette.find_silhouette for a dark band above it), with a height_sd_px of 1
-                     (working) pixel, more where the outline ends above the line (GIVEN_BASELINE_SD)
-                     or a contact point lies outside the two points (GIVEN_POINT_SD_PX); the
-                     measurement is noted "baseline_given", and flagged "baseline_off_edge" when the
-                     line lies well away from the substrate edge seen (OFF_EDGE_PX).
+                     (working) pixel, more where the outline ends above the line (GIVEN_BASELINE_SD),
+                     a contact point lies outside the two points (GIVEN_POINT_SD_PX) or the line lies
+                     off the substrate edge seen (OFF_EDGE_PX); the measurement is noted
+                     "baseline_given", and flagged "baseline_off_edge" when it lies well away from it.
 
     Measurement.method is the method used. When one side cannot be fitted, that side is None and
     the measurement is flagged "one_side_failed". An image larger than imageio.WORK_MAX_PX on a
@@ -207,23 +217,24 @@ def measure(image: PathLike | ArrayLike, *, method: MethodChoice = "auto", scale
 
 
 def _measure_part(gray: NDArray[np.float64], source: str, options: tuple, roi: Roi | None,
-                  baseline: BaselinePoints | None, *, alone: bool = False) -> Measurement:
+                  baseline: BaselinePoints | None, *, drop: tuple[int, int] | None = None) -> Measurement:
     """measure on the image read, with options (method, scale_px_per_mm, volume_ul, needle_mm, liquid).
-    alone: roi is the space of one drop between others, so nothing but the gray levels is taken from
-    the image beside it, and it is not flagged for a baseline of its own."""
+    drop: roi is the space between its neighbours of the drop on these columns of the file, so nothing
+    but the gray levels is taken from the image beside it, other objects in it are dust, and it is not
+    flagged for a baseline of its own."""
     part, views = _views(gray, roi, baseline)
-    if alone:
+    if drop is not None:
         views = views[-1:]
     error = None
     for own_line, whole in enumerate(views):
         for step in dict.fromkeys((image_step(part.shape), 1)):
-            around = None if whole is None else _around(whole, gray, roi, step, alone=alone)
+            around = None if whole is None else _around(whole, gray, roi, step, drop=drop)
             try:
                 m = _measure(downsample(part, step), step, source, *options, roi, around, baseline)
             except MeasurementError as exc:
                 error = error or exc
                 continue
-            by_frame = roi is not None and not alone and _near_border(m, (0, 0, gray.shape[1], gray.shape[0]))
+            by_frame = roi is not None and drop is None and _near_border(m, (0, 0, gray.shape[1], gray.shape[0]))
             notes = (*(("near_border",) if by_frame else ()), *((ROI_MOVES_BASELINE,) if own_line else ()))
             return replace(m, flags=tuple(dict.fromkeys((*m.flags, *notes)))) if notes else m
     raise error from None
@@ -248,13 +259,15 @@ def measure_drops(image: PathLike | ArrayLike, *, method: MethodChoice = "auto",
     neighbour's foot to its right neighbour's (silhouette.Drop.columns), or to the frame, with the
     gray levels of the whole image and the given baseline, if any, shared by all drops, and nothing
     else from outside the region, where the other drops lie. Sources are
-    "name#1", "name#2", ... and Measurement.drop_index is 1, 2, ...
+    "name#1", "name#2", ... and Measurement.drop_index is 1, 2, ... volume_ul is the volume of each
+    drop, not of all together; drops whose scales then differ are flagged (SCALE_SPREAD).
 
     A drop cut by the frame (by the region of interest when one is given), touching a neighbour
     with no substrate between them, or that measure cannot measure gives a Failure that says why.
     Each side's substrate line is fitted on the stretch of substrate silhouette.BASELINE_CLEAR and
     BASELINE_SPAN place beside the contact point, which a neighbour can cut short: see
-    NEAR_NEIGHBOUR for what follows. near_border is judged against the frame, not the drop's
+    NEAR_NEIGHBOUR for what follows, and a region of interest too, which flags the drop
+    "roi_cuts_substrate" as in measure. near_border is judged against the frame, not the drop's
     region. With one drop (or none found) the result is that of measure, numbered 1; when measure
     raises, so does this, unless one drop was found, which then gets the Failure. Raises ValueError
     for invalid options.
@@ -282,14 +295,25 @@ def measure_drops(image: PathLike | ArrayLike, *, method: MethodChoice = "auto",
         if reason:
             results.append(Failure(source, reason))
             continue
-        close = _close_neighbours(drops, k, window)
+        free, reach = _free_substrate(drops, k, window)
+        close = _close_neighbours(drops, k, free, reach)
+        cut = baseline is None and ((k == 1 and region[0] > 0 and free[k - 1] < reach)
+                                    or (k == len(drops) and region[2] < gray.shape[1] and free[k + 1] < reach))
         try:
-            m = _measure_part(gray, source, options, window, baseline, alone=True)
+            m = _measure_part(gray, source, options, window, baseline, drop=drops[k - 1].columns)
         except MeasurementError as exc:
             results.append(Failure(source, f"{close}; measuring it failed: {exc}" if close else str(exc)))
             continue
-        results.append(replace(m, drop_index=k, flags=_drop_flags(m, region, bool(close))))
-    return results
+        results.append(replace(m, drop_index=k, flags=_drop_flags(m, region, bool(close), cut)))
+    return _compare_scales(results) if volume_ul is not None else results
+
+
+def _compare_scales(results: list[Measurement | Failure]) -> list[Measurement | Failure]:
+    """The drops of one image, flagged when the scales from their volume differ (SCALE_SPREAD)."""
+    scales = [r.scale_px_per_mm for r in results if isinstance(r, Measurement)]
+    if not scales or max(scales) <= (1.0 + SCALE_SPREAD) * min(scales):
+        return results
+    return [replace(r, flags=(*r.flags, "scales_disagree")) if isinstance(r, Measurement) else r for r in results]
 
 
 def _find_drops(gray: NDArray[np.float64], roi: Roi | None, baseline: BaselinePoints | None) -> list[Drop]:
@@ -326,14 +350,19 @@ def _windows(drops: list[Drop], region: Roi) -> list[Roi]:
     return [(start, y0, stop, y1) for start, stop in zip(starts, stops, strict=True)]
 
 
-def _close_neighbours(drops: list[Drop], k: int, window: Roi) -> str:
-    """Which neighbours of drop k (from 1) leave less substrate beside its foot than the stretch its
-    substrate line is fitted on (silhouette.BASELINE_CLEAR and BASELINE_SPAN, on the grid the
-    region is measured on), said in words; "" for none."""
+def _free_substrate(drops: list[Drop], k: int, window: Roi) -> tuple[dict[int, int], float]:
+    """The columns of substrate beside the foot of drop k (from 1) in its window, keyed k - 1 for the
+    left and k + 1 for the right side, and how many of them its substrate line is fitted on
+    (silhouette.BASELINE_CLEAR and BASELINE_SPAN, on the grid the region is measured on)."""
     drop, step = drops[k - 1], image_step((window[3] - window[1], window[2] - window[0]))
     base = (drop.columns[1] - drop.columns[0] + 1) / step
     reach = step * (max(BASELINE_CLEAR[0], BASELINE_CLEAR[1] * base) + max(BASELINE_SPAN[0], BASELINE_SPAN[1] * base))
-    free = {k - 1: drop.columns[0] - window[0], k + 1: window[2] - 1 - drop.columns[1]}
+    return {k - 1: drop.columns[0] - window[0], k + 1: window[2] - 1 - drop.columns[1]}, reach
+
+
+def _close_neighbours(drops: list[Drop], k: int, free: dict[int, int], reach: float) -> str:
+    """Which neighbours of drop k (from 1) leave less free substrate beside its foot than reach, said in
+    words; "" for none."""
     close = [f"{free[j]} px from drop {j}" for j in (k - 1, k + 1) if 1 <= j <= len(drops) and free[j] < reach]
     if not close:
         return ""
@@ -341,12 +370,12 @@ def _close_neighbours(drops: list[Drop], k: int, window: Roi) -> str:
             f"is fitted on (give the baseline to measure drops this close)")
 
 
-def _drop_flags(m: Measurement, frame: Roi, close: bool) -> tuple[str, ...]:
-    """m.flags with near_border judged against the frame instead of the drop's region, and
-    "near_neighbour" (NEAR_NEIGHBOUR) when close and the substrate line was fitted on one side only."""
-    one_sided = math.isnan(m.baseline.side_gap_px) and not ONE_LINE_FLAGS & set(m.flags)
+def _drop_flags(m: Measurement, frame: Roi, close: bool, cut: bool) -> tuple[str, ...]:
+    """m.flags with near_border judged against the frame instead of the drop's region,
+    "roi_cuts_substrate" when the region of interest cuts the substrate the baseline is fitted on, and
+    "near_neighbour" (NEAR_NEIGHBOUR) when a close neighbour leaves a line on one side only."""
     return (*(f for f in m.flags if f != "near_border"), *(("near_border",) if _near_border(m, frame) else ()),
-            *((NEAR_NEIGHBOUR,) if close and one_sided else ()))
+            *(("roi_cuts_substrate",) if cut else ()), *((NEAR_NEIGHBOUR,) if close and ONE_SIDE in m.flags else ()))
 
 
 def _near_border(m: Measurement, frame: Roi) -> bool:
@@ -396,11 +425,12 @@ def _views(gray: NDArray[np.float64], roi: Roi | None,
 
 
 def _around(whole: Surroundings, gray: NDArray[np.float64], roi: Roi, step: int, *,
-            alone: bool = False) -> Surroundings:
+            drop: tuple[int, int] | None = None) -> Surroundings:
     """whole, the surroundings of the whole image on the grid it would be measured on, as seen from the
-    region averaged over step x step blocks; alone leaves out the image beside the region."""
+    region averaged over step x step blocks. For a drop between others (see _measure_part), without the
+    image beside the region."""
     x0, y0, x1, y1 = roi
-    side = 0 if alone else (x1 - x0) // 2
+    side = (x1 - x0) // 2 if drop is None else 0
     left, top = max(x0 % step, x0 - side // step * step), y0 % step
     image = downsample(gray[top:y1 + SOFT_EDGE_ROWS * step, left:x1 + side], step)
     line = whole.line
@@ -408,7 +438,8 @@ def _around(whole: Surroundings, gray: NDArray[np.float64], roi: Roi, step: int,
         k = image_step(gray.shape)
         ends = (line.to_image(np.array([[0.0, 0.0], [gray.shape[1] / k, 0.0]])) + 0.5) * k - 0.5
         line = _grid_baseline(((ends[0][0], ends[0][1]), (ends[1][0], ends[1][1])), roi, step)
-    return replace(whole, line=line, image=image, offset=((x0 - left) // step, (y0 - top) // step))
+    return replace(whole, line=line, image=image, offset=((x0 - left) // step, (y0 - top) // step),
+                   drop=None if drop is None else ((drop[0] - x0) // step, (drop[1] - x0) // step))
 
 
 def _check_crossing(points: BaselinePoints, region: Roi) -> None:
@@ -441,17 +472,26 @@ def _given_sd_px(points: BaselinePoints, step: int, profile: Profile) -> float:
     return GIVEN_POINT_SD_PX * math.sqrt(0.5 + 2.0 * (reach / span) ** 2)
 
 
-def _off_edge(gray: NDArray[np.float64], profile: Profile, around: Surroundings | None) -> bool:
-    """Whether the given baseline (the profile's) passes a contact point farther from the baseline
-    fitted to the image than their height_sd_px account for (OFF_EDGE_PX)."""
+def _check_given(gray: NDArray[np.float64], silhouette: Silhouette, profile: Profile,
+                 around: Surroundings | None) -> tuple[float, bool]:
+    """The height_sd_px of the given baseline (the profile's) in the light of the baseline fitted to the
+    image, and whether it passes a contact point too far from that one for an uncertainty to account for
+    (OFF_EDGE_PX). silhouette is the one found with the given baseline; it serves where none is found
+    without, as for a drop that is high enough only above a line drawn too low."""
     given = profile.baseline
     try:
-        fitted = fit_baseline(gray, find_silhouette(gray, around=around), around=around)
+        try:
+            silhouette = find_silhouette(gray, around=around)
+        except MeasurementError:
+            pass
+        fitted = fit_baseline(gray, silhouette, around=around)
     except MeasurementError:
-        return False
+        return given.height_sd_px, False
     contacts = given.to_image(np.array([[profile.left[0, 0], 0.0], [profile.right[0, 0], 0.0]]))
     distance = float(np.abs(fitted.to_local(contacts)[:, 1]).max())
-    return distance > max(OFF_EDGE_PX, OFF_EDGE_SDS * max(given.height_sd_px, fitted.height_sd_px))
+    if distance > max(OFF_EDGE_PX, OFF_EDGE_SDS * max(given.height_sd_px, fitted.height_sd_px)):
+        return given.height_sd_px, True
+    return max(given.height_sd_px, math.hypot(1.0, max(0.0, distance - (fitted.height_sd_px - 1.0)))), False
 
 
 def _measure(gray: NDArray[np.float64], step: int, source: str, method: MethodChoice, scale_px_per_mm: float | None,
@@ -466,7 +506,8 @@ def _measure(gray: NDArray[np.float64], step: int, source: str, method: MethodCh
         gap = max(float(flank[:, 1].min()) for flank in (profile.left, profile.right))
         height_sd = max(1.0, GIVEN_BASELINE_SD * gap, _given_sd_px(baseline_points, step, profile))
         profile = replace(profile, baseline=replace(given, height_sd_px=height_sd))
-        off_edge = _off_edge(gray, profile, around)
+        height_sd, off_edge = _check_given(gray, silhouette, profile, around)
+        profile = replace(profile, baseline=replace(given, height_sd_px=height_sd))
     given_scale = scale_px_per_mm / step if scale_px_per_mm is not None else None
     scale, scale_source = _scale(profile, silhouette, given_scale, volume_ul, needle_mm)
     used: Method = "young-laplace" if method == "auto" else method
@@ -495,7 +536,10 @@ def _measure(gray: NDArray[np.float64], step: int, source: str, method: MethodCh
     size = drop_size(profile, scale) if scale is not None else (None, None, None)
     notes = (*(("gravity_unknown",) if gravity is not None else ()),
              *(("baseline_given",) if given is not None else ()), *(("baseline_off_edge",) if off_edge else ()))
-    flags = tuple(dict.fromkeys((*notes, *silhouette.flags, *_flags(left, right, profile.baseline, gray.shape[1]),
+    notes = (*notes, *silhouette.flags)
+    one_side = math.isnan(profile.baseline.side_gap_px) and not ONE_LINE_FLAGS & set(notes)
+    flags = tuple(dict.fromkeys((*notes, *((ONE_SIDE,) if one_side else ()),
+                                 *_flags(left, right, profile.baseline, gray.shape[1]),
                                  *(("large_foot",) if _large_foot(profile) else ()))))
     return Measurement(source=source, method=used, left=left, right=right, silhouette=silhouette, profile=profile,
                        scale_px_per_mm=scale * step if scale is not None else None, base_width_mm=size[0],

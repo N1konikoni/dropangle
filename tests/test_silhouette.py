@@ -259,6 +259,29 @@ def test_clear_errors(edit, message):
         find_silhouette(image)
 
 
+def beside_a_cut_drop(cut: float, whole: float) -> np.ndarray:
+    """A 70 degree cap with half base `cut` that the left border cuts in the middle, and a whole one with
+    half base `whole`, on one substrate."""
+    return np.minimum(render_cap(70, half_base=cut, contact=(0.0, 330.0)).image,
+                      render_cap(70, half_base=whole, contact=(450.0, 330.0)).image)
+
+
+def test_a_small_object_beside_a_cut_drop_is_not_taken_for_the_drop():
+    with pytest.raises(MeasurementError, match="no complete drop found: .* touches the left image border"):
+        find_silhouette(beside_a_cut_drop(200.0, 40.0))
+
+
+def test_a_whole_drop_beside_a_larger_cut_one_says_so():
+    assert "larger_drop_cut" in find_silhouette(beside_a_cut_drop(200.0, 90.0)).flags
+    assert find_silhouette(beside_a_cut_drop(100.0, 90.0)).flags == ()
+
+
+def test_the_dark_frame_beside_a_drop_is_no_cut_drop():
+    image = render_cap(70, half_base=40.0, contact=(250.0, 330.0)).image.copy()
+    image[:, 560:] = 0.08
+    assert find_silhouette(image).flags == ()
+
+
 BENCHMARK = sorted(IMAGES.glob("*.png"))
 
 

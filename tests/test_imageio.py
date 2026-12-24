@@ -146,6 +146,12 @@ def test_as_gray_floats_and_colour():
     assert np.array_equal(as_gray(gray), gray)
 
 
+def test_as_gray_clips_the_round_off_of_an_interpolation():
+    gray = np.ones((70, 70))
+    gray[0, 0], gray[1, 1] = 1.0 + 4e-16, -4e-16
+    assert as_gray(gray).max() == 1.0 and as_gray(gray).min() == 0.0
+
+
 @pytest.mark.parametrize("image, message", [
     (np.zeros((70, 70, 2)), "shape"),
     (np.zeros(70), "shape"),

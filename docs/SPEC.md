@@ -114,8 +114,9 @@ Each is checked by the test suite.
    replaces the fitted one (also as the rough substrate line that the silhouette stage starts from),
    with the note `baseline_given`. Its two points count as good to 1 px each, so `height_sd_px` is 1.0
    when they span the drop and grows with the lever arm of a contact point outside them; where a dark
-   band above the line stops the outline short of it, it grows with the gap. A given baseline
-   farther from the fitted one than the uncertainty accounts for is flagged `baseline_off_edge`. A
+   band above the line stops the outline short of it, it grows with the gap, and where the line misses
+   the fitted one, with the distance. A given baseline farther from the fitted one than the
+   uncertainty accounts for is flagged `baseline_off_edge`. A
    ROI outside the image fails that image. On the
    command line `--roi X0 Y0 X1 Y1` and `--baseline XA YA XB YB` apply to every image, and
    `--overrides FILE` gives them per image: a CSV with columns `image, roi_x0, roi_y0, roi_x1,
@@ -125,7 +126,8 @@ Each is checked by the test suite.
 2. **Several drops per image.** `measure_drops(image, **options)` returns one result per complete
    drop on the substrate, left to right, each measured by the single-drop pipeline on the columns
    between its neighbours (a ROI), with sources `name#1`, `name#2`, ...; drops cut by the frame or
-   touching a neighbour give a `Failure` with that reason. `measure_many(..., all_drops=True)` and
+   touching a neighbour give a `Failure` with that reason. A volume is that of each drop; drops whose
+   scales then differ by more than 3 % are flagged `scales_disagree`. `measure_many(..., all_drops=True)` and
    `dropangle measure --all-drops` use it. Without it, an image with several drops still fails
    with a message that names `--all-drops`.
 3. **Point picking.** `dropangle pick IMAGE...` shows each image; the user drags a rectangle for

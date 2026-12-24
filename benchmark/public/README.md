@@ -69,15 +69,15 @@ all references, for photographs) with no warning.
 | alkhalid | circle | exact angle | 100 | 1 | 26 | 3.03 | -2.93 | -10.8 to 4.9 | 21.57 | 0 |
 | alkhalid | circle-noscale | exact angle | 100 | 1 | 26 | 3.03 | -2.93 | -10.8 to 4.9 | 21.57 | 0 |
 | alkhalid | young-laplace | exact angle | 100 | 1 | 1 | 0.20 | -0.05 | -1.0 to 0.9 | 5.73 | 0 |
-| haze | auto | ImageJ ellipse | 267 | 70 | 44 | 5.33 | 5.16 | -10.7 to 21.0 | 81.46 | 1 |
-| haze | circle | ImageJ ellipse | 267 | 71 | 65 | 5.54 | 5.13 | -17.8 to 28.1 | 94.26 | 1 |
-| paired | auto | SmartDrop | 80 | 11 | 65 | 12.45 | -10.15 | -34.6 to 14.3 | 56.70 | 1 |
+| haze | auto | ImageJ ellipse | 267 | 71 | 48 | 5.27 | 5.11 | -10.7 to 20.9 | 81.46 | 1 |
+| haze | circle | ImageJ ellipse | 267 | 72 | 69 | 5.53 | 5.13 | -17.9 to 28.1 | 94.26 | 1 |
+| paired | auto | SmartDrop | 80 | 11 | 66 | 12.45 | -10.15 | -34.6 to 14.3 | 56.70 | 1 |
 | paired | circle | SmartDrop | 80 | 12 | 67 | 18.79 | -18.53 | -38.9 to 1.8 | 45.55 | 0 |
-| pompffe | auto | goniometer, mean of 12 drops | 96 | 4 | 57 | 5.22 | 3.53 | -7.1 to 14.2 | 15.99 | 1 |
-| pompffe | auto-noscale | goniometer, mean of 12 drops | 96 | 4 | 54 | 5.19 | 3.40 | -7.7 to 14.5 | 19.29 | 1 |
-| pompffe | circle | goniometer, mean of 12 drops | 96 | 4 | 65 | 3.91 | 1.75 | -7.6 to 11.1 | 16.10 | 0 |
-| pompffe | circle-noscale | goniometer, mean of 12 drops | 96 | 4 | 65 | 3.91 | 1.75 | -7.6 to 11.1 | 16.10 | 0 |
-| pompffe | young-laplace | goniometer, mean of 12 drops | 96 | 4 | 57 | 5.22 | 3.53 | -7.1 to 14.2 | 15.99 | 1 |
+| pompffe | auto | goniometer, mean of 12 drops | 96 | 4 | 58 | 5.22 | 3.53 | -7.1 to 14.2 | 15.99 | 1 |
+| pompffe | auto-noscale | goniometer, mean of 12 drops | 96 | 4 | 56 | 5.19 | 3.40 | -7.7 to 14.5 | 19.29 | 1 |
+| pompffe | circle | goniometer, mean of 12 drops | 96 | 4 | 68 | 3.91 | 1.75 | -7.6 to 11.1 | 16.10 | 0 |
+| pompffe | circle-noscale | goniometer, mean of 12 drops | 96 | 4 | 68 | 3.91 | 1.75 | -7.6 to 11.1 | 16.10 | 0 |
+| pompffe | young-laplace | goniometer, mean of 12 drops | 96 | 4 | 58 | 5.22 | 3.53 | -7.1 to 14.2 | 15.99 | 1 |
 
 The references and another tool on the same images, for comparison:
 

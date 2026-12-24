@@ -145,3 +145,40 @@ def test_the_regions_of_several_drops_are_not_flagged():
     results = measure_drops(pair, method="circle")
     assert len(results) == 2 and not any(isinstance(r, Failure) for r in results)
     assert not any(flag.startswith("roi_") for r in results for flag in r.flags)
+
+
+@pytest.mark.parametrize("roi", [(400, 0, 1000, 480), (300, 200, 1000, 480), (400, 200, 1000, 480)])
+def test_a_region_that_cuts_a_drop_beside_a_small_one_fails(roi):
+    """Cut at its side, its top or both, the large drop must not leave its small neighbour as the result."""
+    image = np.minimum(render_cap(80, half_base=200.0, shape=(480, 1000), contact=(400.0, 330.0)).image,
+                       render_cap(60, half_base=40.0, shape=(480, 1000), contact=(800.0, 330.0)).image)
+    with pytest.raises(MeasurementError, match="the region of interest cuts the dark object"):
+        measure(image, method="circle", roi=roi)
+
+
+def test_the_dark_frame_in_a_region_is_no_cut_drop():
+    """The region's right and top borders run through the dark band down the image's right side."""
+    image = _cap(60, 50.0).image.copy()
+    image[:, 700:] = 0.08
+    m = measure(image, method="circle", roi=(300, 60, 900, 460))
+    assert m.left.angle_deg == pytest.approx(60.0, abs=0.6) and warnings(m) == ()
+
+
+def test_a_baseline_from_one_side_only_is_flagged():
+    """The substrate ends right of the drop, so its line, and its tilt, come from the left side."""
+    image = _cap(60, 100.0).image.copy()
+    image[:, 605:] = BACKGROUND
+    m = measure(image, method="circle")
+    assert np.isnan(m.baseline.side_gap_px) and "baseline_one_side" in warnings(m)
+    given = measure(image, method="circle", baseline=((300.0, 330.0), (600.0, 330.0)))
+    assert "baseline_one_side" not in given.flags
+
+
+@pytest.mark.parametrize("off", [-4.0, -3.0, -2.0, -1.0, 1.0, 2.0, 3.0, 4.0, 6.0])
+@pytest.mark.parametrize("angle, half_base", [(30, 75.0), (60, 50.0), (100, 50.0), (130, 75.0)])
+def test_a_given_baseline_off_the_edge_is_covered_or_flagged(angle, half_base, off):
+    """A line drawn a few px too high or too low (off > 0): the true angle lies within the uncertainty
+    (10 % more on flat drops), or the measurement says that the line is off the edge."""
+    m = measure(_cap(angle, half_base).image, method="circle", baseline=((350.0, 330.0 + off), (650.0, 330.0 + off)))
+    for side in (m.left, m.right):
+        assert "baseline_off_edge" in m.flags or abs(side.angle_deg - angle) <= max(1.0, 1.1 * side.uncertainty_deg)
