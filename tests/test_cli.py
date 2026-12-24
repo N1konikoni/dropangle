@@ -788,16 +788,17 @@ def test_ctrl_c_in_a_terminal_ends_every_process_in_order(jobs, lines, tmp_path)
     again, as an impatient user does. With one line, the header, the worker processes are still starting."""
     out = tmp_path / "r.csv"
     argv = ["measure", str(IMAGES), "--method", "circle", "--out", str(out), "--jobs", str(jobs)]
-    run = subprocess.Popen([sys.executable, "-m", "dropangle", *argv], cwd=REPO, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, text=True, start_new_session=True)
-    seen = [run.stdout.readline() for _ in range(lines)]
-    for _ in range(5):
-        with contextlib.suppress(OSError):
-            os.killpg(run.pid, signal.SIGINT)
-        time.sleep(0.15)
-    rest, err = run.communicate(timeout=120)
-    assert run.returncode == 130 and err == ""
-    table = [line for line in [*seen, *rest.splitlines()][1:] if line.startswith(("al-", "cfrp-"))]
+    err = tmp_path / "err.txt"  # a file, as communicate loses what readline has buffered of one of two pipes
+    with err.open("w") as fh, subprocess.Popen([sys.executable, "-m", "dropangle", *argv], cwd=REPO, text=True,
+                                               stdout=subprocess.PIPE, stderr=fh, start_new_session=True) as run:
+        seen = [run.stdout.readline() for _ in range(lines)]
+        for _ in range(5):
+            with contextlib.suppress(OSError):
+                os.killpg(run.pid, signal.SIGINT)
+            time.sleep(0.15)
+        rest = run.stdout.read()
+    assert run.returncode == 130 and err.read_text() == ""
+    table = [line for line in [*seen, *rest.splitlines()] if line.startswith(("al-", "cfrp-"))]
     with out.open(encoding="utf-8") as fh:
         measured = len(list(csv.DictReader(fh)))
     assert measured in (len(table), len(table) + 1) and lines - 1 <= measured < 48

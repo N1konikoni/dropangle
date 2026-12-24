@@ -353,8 +353,8 @@ def test_workers_in_an_unprotected_script_end_with_what_to_do(tmp_path):
     script.write_text(f"import dropangle\nlist(dropangle.measure_many([{image!r}] * 2, workers=2))\n")
     done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=120,
                           env={**os.environ, "PYTHONPATH": str(IMAGES.parent.parent)})
-    assert done.returncode == 1 and "BrokenProcessPool: a worker process" in done.stderr.splitlines()[-1]
-    assert 'if __name__ == "__main__":' in done.stderr.splitlines()[-1]
+    message = [line for line in done.stderr.splitlines() if "BrokenProcessPool: a worker process" in line]
+    assert done.returncode == 1 and len(message) == 1 and 'if __name__ == "__main__":' in message[0]
 
 
 @pytest.mark.parametrize("workers", [0, -1, 1.5, None])
