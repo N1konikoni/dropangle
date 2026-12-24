@@ -50,7 +50,7 @@
 需要 Python 3.11 或更新的版本。输入 `python --version` 能看到自己是哪个版本，没装或者太旧就去 [python.org](https://www.python.org/downloads/) 下载。提示找不到 `python` 的话，Windows 上换成 `py`，macOS 和 Linux 上换成 `python3`。命令前面的 `$` 不用输：
 
 ```console
-$ python -m pip install https://github.com/N1konikoni/dropangle/archive/refs/heads/main.zip
+$ python -m pip install dropangle
 ```
 
 装完要是提示找不到 `dropangle`，就用 `python -m dropangle` 代替。

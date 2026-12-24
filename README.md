@@ -64,7 +64,7 @@ You need Python 3.11 or newer: `python --version` shows yours, and
 and `python3` on macOS or Linux. Type the commands without the `$`:
 
 ```console
-$ python -m pip install https://github.com/N1konikoni/dropangle/archive/refs/heads/main.zip
+$ python -m pip install dropangle
 ```
 
 If `dropangle` is not found afterwards, type `python -m dropangle` in its place.
