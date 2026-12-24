@@ -98,3 +98,67 @@ Each is checked by the test suite.
 12 microlitres on CFRP and an aluminium alloy, eight shots per condition.
 `benchmark/imagej_reference.csv` gives manual ImageJ left, right and mean angles for 42 of them
 (shots 2 to 8 of each condition). Data licence CC BY 4.0; code MIT.
+
+## v0.2
+
+### Features
+
+1. **Region of interest and manual baseline.** `measure(..., roi=(x0, y0, x1, y1), baseline=((xa, ya),
+   (xb, yb)))`, in the image file's pixels (x1, y1 exclusive). The ROI crops the image before the
+   drop and the baseline are found; the gray levels (background, drop, iso-level), the rough
+   substrate line and the sharpness of the substrate edge still come from the whole image, so a crop
+   does not move the outline or the baseline. Neither option changes a result silently: a ROI whose
+   baseline comes from a substrate line that only the ROI shows is flagged `roi_moves_baseline`, one
+   that cuts into the substrate the baseline is fitted on `roi_cuts_substrate`, and one that cuts the
+   drop, or ends less than 10 px below the substrate line, fails with that reason. The given baseline
+   replaces the fitted one (also as the rough substrate line that the silhouette stage starts from),
+   with the note `baseline_given`. Its two points count as good to 1 px each, so `height_sd_px` is 1.0
+   when they span the drop and grows with the lever arm of a contact point outside them; where a dark
+   band above the line stops the outline short of it, it grows with the gap. A given baseline
+   farther from the fitted one than the uncertainty accounts for is flagged `baseline_off_edge`. A
+   ROI outside the image fails that image. On the
+   command line `--roi X0 Y0 X1 Y1` and `--baseline XA YA XB YB` apply to every image, and
+   `--overrides FILE` gives them per image: a CSV with columns `image, roi_x0, roi_y0, roi_x1,
+   roi_y1, baseline_xa, baseline_ya, baseline_xb, baseline_yb` (empty cells: not given; `image` is
+   the file name, or the path from the CSV's folder); the command names rows that match no image. All coordinates reported (CSV contact points, overlays)
+   stay in the file's own pixels.
+2. **Several drops per image.** `measure_drops(image, **options)` returns one result per complete
+   drop on the substrate, left to right, each measured by the single-drop pipeline on the columns
+   between its neighbours (a ROI), with sources `name#1`, `name#2`, ...; drops cut by the frame or
+   touching a neighbour give a `Failure` with that reason. `measure_many(..., all_drops=True)` and
+   `dropangle measure --all-drops` use it. Without it, an image with several drops still fails
+   with a message that names `--all-drops`.
+3. **Point picking.** `dropangle pick IMAGE...` shows each image; the user drags a rectangle for
+   the ROI and clicks two points on the substrate line for the baseline (either optional), and the
+   values are written to the overrides CSV (`--overrides FILE`, default `overrides.csv`), replacing
+   that image's row.
+4. **Surface free energy.** `dropangle.sfe`: from contact angles of two or more liquids on one
+   solid, the solid's surface free energy and its components by OWRK, Wu (harmonic mean) and
+   van Oss-Chaudhury-Good, and from one liquid by Neumann's equation of state; uncertainties
+   propagated from the angles' uncertainties (or their spread over drops). Liquid components from
+   cited tables, consistent with `LIQUIDS`. Command line: `dropangle sfe LIQUID=ANGLE[+-UNC] ...`
+   or `LIQUID=results.csv` (the measured rows of a `dropangle measure --out` file).
+
+### Acceptance criteria
+
+- **C1** A ROI that contains the drop with 80 px of margin (the baseline windows reach that far
+  beside the contact points) gives the same angles as the full image (within 0.05 deg on the 48
+  benchmark images) and contact points in file pixels within 0.2 px of the full-image ones.
+- **C2** A given baseline equal to the fitted one reproduces the fitted angles within 0.05 deg; a
+  given baseline 2 px lower changes them as the uncertainty model predicts; on the public sets,
+  the images that fail for "no substrate edge" or "no straight substrate edge" measure when given
+  the reference instrument's baseline (paired set, Cellamount lines), and their agreement with
+  SmartDrop is reported.
+- **C3** `measure_drops` on an image with two or three copies of benchmark drops side by side
+  returns each drop's angles within 0.1 deg of the single-drop result; on Haze, the images that
+  failed for "several drops" are measured, and their agreement with ImageJ is reported (the
+  reference rows are per drop and shot; the mapping must be stated).
+- **C4** `dropangle pick` writes the overrides CSV from simulated mouse events; `--overrides` read
+  back gives the same ROI and baseline.
+- **C5** Surface energy: exact round trip (angles computed from known solid components give the
+  components back within 0.01 mJ/m2); published worked examples reproduced within their stated
+  rounding; on the POM/PTFE dataset, the authors' published per-liquid Neumann values reproduced
+  from their goniometer angles, and the Neumann and OWRK values from dropangle's angles compared
+  with theirs (OWRK against their earlier publication on other drops of the same materials), with
+  the differences reported.
+- **C6** All v0.1 criteria still hold; the public benchmark numbers do not get worse.

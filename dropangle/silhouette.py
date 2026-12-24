@@ -21,6 +21,8 @@ FLAGS = {
     "soft_substrate_edge": "the substrate edge beside the drop fades over many more pixels than the drop's outline "
                            "near the substrate (light dimming towards the substrate, or a band); height_sd_px says by "
                            "how much the contact line may be off",
+    "roi_cuts_substrate": "the region of interest cuts off part of the stretch of substrate beside the drop that the "
+                          "baseline is fitted on, on one side or both, although the image goes on there",
 }
 """Flags that find_silhouette puts on Silhouette.flags, with what they mean."""
 
@@ -40,10 +42,18 @@ NEEDLE_MIN_ROWS = 10
 """A needle is seen against the background over at least this many rows."""
 NEEDLE_EDGE_ROWS = 5
 """Rows next to the drop (or the needle tip) left out of the width."""
+NEEDLE_SPREAD_PX = 2.0
+"""A dark run from the top row down into the drop that is this much wider halfway down than on the top
+row is the drop itself, its top cut off, not a needle: a needle's sides are parallel, or approach
+each other towards its tip (none of the 97 needles on the public photographs and renders widens)."""
 NEEDLE_MARGIN_PX = 2
 """Outline points this close to a needle are left out."""
 SECOND_DROP_AREA = 0.1
 """Another object on the substrate with at least this fraction of the drop's area is a second drop."""
+JOINED_DIP = (6.0, 0.25)
+"""Drops seen one in front of the other join into one dark object. find_drops parts it where its
+top dips more than max(px, fraction * height of the lower peak) below the peaks on both sides,
+both at least MIN_DROP_HEIGHT_PX high; a single drop's top rises to the apex and falls again."""
 MAX_TILT_DEG = 15.0
 OUTLINE_STEP_PX = 0.5
 """Arc-length spacing of the outline points."""
@@ -106,6 +116,9 @@ outline (soft_edge_excess), beyond the first 4 px. Calibrated so that the true c
 within 2 height_sd_px of the baseline in 95 % of 157 images with known lines: SOREC challenge
 renders, paired photographs (the Cellamount baseline), and synthetic glow, mirror and reflection
 renders. The 48 benchmark images keep 1 px."""
+SOFT_EDGE_ROWS = 40
+"""Rows around the baseline that hold what soft_edge_excess is read from: 30 px above and below it, and
+the smoothing."""
 TOE_PX = 2.5
 """The toe of a flank is its outermost point within this height of the rough substrate line."""
 PROFILE_END_PX = 0.5
@@ -114,6 +127,71 @@ earlier, within FLAT_END_PX of it, where the outline stops descending and runs a
 FLAT_END_PX = 3.0
 STEP_TIE = 1e-9
 """Steps closer than this fraction of the contrast count as equal (see _step_within_background)."""
+
+
+class _CutByRegion(MeasurementError):
+    """A region of interest cuts a dark drop: not a sign of a light one (see find_silhouette)."""
+
+
+@dataclass(frozen=True)
+class Drop:
+    """One drop on the substrate as find_drops sees it, in the pixels of the image searched.
+
+    columns  first and last column of the drop: its part that rises more than CUT_PX above the
+             rough substrate line, widened by its foot, the columns beside it where it still lies
+             more than TOE_PX above that line. Two drops touch when no column lies between their
+             columns: no substrate is seen between them.
+    bbox     (x0, y0, x1, y1) of the part that rises more than CUT_PX.
+    borders  the image borders that part touches ("left", "right", "top"): a drop cut by the frame,
+             or joined to something that is. Empty for a whole drop.
+    """
+
+    columns: tuple[int, int]
+    bbox: tuple[int, int, int, int]
+    borders: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Surroundings:
+    """What the whole image says about a region of it (surroundings), for find_silhouette, find_drops and
+    fit_baseline to measure the region by, so that where the region is drawn does not move the result.
+
+    level, dark  the iso level, halfway between the median gray of the background and that of the
+                 darker pixels (the drop and the substrate), and the latter. Both medians depend on
+                 how much of each an image shows: regions 80 px around the 48 benchmark drops read up
+                 to 0.44 degrees off the whole image with their own levels, and up to 0.04 degrees with
+                 the whole image's.
+    bright       median gray of the background above that level.
+    line         the rough substrate line of the whole image, None when it shows none. The edge
+                 windows and the choice between a substrate edge and its reflection start from it, and
+                 the fewer columns of a region can favour another line: with lines of their own, regions
+                 80 px around 182 public photographs move 13 of them by 1 to 19 degrees.
+    joined       whether the line runs through the steps inside the background, because a reflection
+                 joins the background below the edge (see MERGED_GAP_PX).
+    image        the image around the region, on the region's grid: the rows above it, SOFT_EDGE_ROWS
+                 below it and half its width on each side of it, as far as the image goes.
+    offset       the column and the row of image where the region starts.
+    """
+
+    level: float
+    dark: float
+    bright: float
+    line: Baseline | None
+    joined: bool
+    image: NDArray[np.float64]
+    offset: tuple[int, int] = (0, 0)
+
+    def above(self, width: int) -> NDArray[np.bool_]:
+        """The dark pixels of the rows above a region of this width."""
+        x0, y0 = self.offset
+        return _smooth(self.image, SMOOTHING_PX)[:y0, x0:x0 + width] < self.level
+
+    def goes_on(self, shape: tuple[int, int]) -> set[str]:
+        """The borders ("left", "right", "top", "bottom") of a region of this shape beyond which image
+        has pixels: those that the region puts, not the image."""
+        (x0, y0), (rows, cols) = self.offset, self.image.shape
+        beyond = {"left": x0, "top": y0, "right": cols - x0 - shape[1], "bottom": rows - y0 - shape[0]}
+        return {name for name, pixels in beyond.items() if pixels > 0}
 
 
 @dataclass(frozen=True)
@@ -128,6 +206,7 @@ class _Scene:
     merged_y    per column, the substrate edge where a reflection has joined the background
                 below it (see MERGED_GAP_PX), nan elsewhere.
     line        rough substrate line as (slope, intercept) of y = slope * x + intercept.
+    joined      whether edge_y holds the steps inside the background (see MERGED_GAP_PX).
     """
 
     smooth: NDArray[np.float64]
@@ -136,6 +215,7 @@ class _Scene:
     edge_y: NDArray[np.float64]
     merged_y: NDArray[np.float64]
     line: tuple[float, float]
+    joined: bool = False
 
     @property
     def substrate_y(self) -> NDArray[np.float64]:
@@ -150,7 +230,8 @@ class _Scene:
         return self.line_y(xy[:, 0]) - xy[:, 1]
 
 
-def find_silhouette(gray: NDArray[np.float64], *, smoothing_px: float = SMOOTHING_PX) -> Silhouette:
+def find_silhouette(gray: NDArray[np.float64], *, smoothing_px: float = SMOOTHING_PX,
+                    around: Surroundings | None = None, substrate_line: Baseline | None = None) -> Silhouette:
     """The dark drop's outer outline against the bright background, subpixel.
 
     The background is the largest bright connected region, with any other large bright region
@@ -158,75 +239,227 @@ def find_silhouette(gray: NDArray[np.float64], *, smoothing_px: float = SMOOTHIN
     drop/substrate intensity. Bright spots inside the drop and reflections below the substrate
     edge are not part of the outline. A needle entering the drop from the top border is left
     out, so the outline then has a gap where the needle covers the apex.
+
+    around          what the whole image says when gray is a region of it: its gray levels and its rough
+                    substrate line replace gray's own, and the rows above gray tell a needle from the
+                    top of a drop that the region cuts.
+    substrate_line  a baseline known beforehand: it replaces the rough substrate line fitted to the
+                    column edges, which then need not be found, and Silhouette.flags stays empty
+                    (no baseline is fitted). When the drop cannot be found above it, because a band
+                    darker than the iso level lies over it and joins the drop to the image borders
+                    (a glow or shadow band above the contact line), the rough line fitted to the
+                    column edges, the top of that band, is used instead, and the outline ends there.
+
     Raises MeasurementError when no drop is found, the drop touches the left, right or top
     image border, more than one drop-like object is present, or the drop is light on a dark
     background.
     """
     try:
-        return _silhouette(gray, smoothing_px)
+        return _silhouette(gray, smoothing_px, around, substrate_line)
     except MeasurementError as exc:
+        if substrate_line is not None:
+            try:
+                return replace(_silhouette(gray, smoothing_px, around, None), flags=())
+            except MeasurementError:
+                pass
+        if isinstance(exc, _CutByRegion):
+            raise
         try:
-            _silhouette(1.0 - np.asarray(gray, dtype=float), smoothing_px)
+            _silhouette(1.0 - np.asarray(gray, dtype=float), smoothing_px, None, substrate_line)
         except MeasurementError:
             raise exc from None
         raise MeasurementError("the drop looks light on a dark background; dropangle needs a backlit image, "
                                "a dark drop in front of a bright background") from None
 
 
-def _silhouette(gray: NDArray[np.float64], smoothing_px: float) -> Silhouette:
+def surroundings(gray: NDArray[np.float64], *, smoothing_px: float = SMOOTHING_PX) -> Surroundings:
+    """The gray levels and the rough substrate line that find_silhouette takes from an image, as the
+    Surroundings of the image itself. Raises MeasurementError for a blank image or too little contrast."""
     smooth = _smooth(gray, smoothing_px)
     level, dark = _iso_level(smooth)
-    scene = _scene(smooth, level)
-    needle = _find_needle(scene)
-    drop = _find_drop(scene, needle)
+    try:
+        scene = _scene(smooth, level)
+        slope, intercept = scene.line
+        line = Baseline(origin=np.array([0.0, intercept]), direction=np.array([1.0, slope]) / np.hypot(1.0, slope),
+                        residual_px=float("nan"), side_gap_px=float("nan"))
+        joined = scene.joined
+    except MeasurementError:
+        line, joined = None, False
+    return Surroundings(level=level, dark=dark, bright=float(np.median(smooth[_background(smooth >= level)])),
+                        line=line, joined=joined, image=gray)
+
+
+def find_drops(gray: NDArray[np.float64], *, smoothing_px: float = SMOOTHING_PX,
+               around: Surroundings | None = None, substrate_line: Baseline | None = None) -> list[Drop]:
+    """Every drop on the substrate, whole or cut by the frame, from left to right.
+
+    The scene is the one find_silhouette works on, with the same around and substrate_line: a drop
+    is a dark object resting on the rough substrate line, at least MIN_DROP_HEIGHT_PX high, and
+    not smaller than SECOND_DROP_AREA of the largest whole one (smaller objects are dust and are
+    left out). An object whose top dips between two peaks is two drops seen one in front of the
+    other (JOINED_DIP), which touch. A needle from the top border is not part of any drop, and an
+    object that reaches both the top border and a side border is the frame (a dark band down its
+    side, as in most of the benchmark photographs), not a drop.
+
+    Raises MeasurementError when there is no substrate edge, too little contrast or no drop.
+    """
+    smooth = _smooth(gray, smoothing_px)
+    level = _iso_level(smooth)[0] if around is None else around.level
+    scene = _scene(smooth, level, substrate_line, around)
+    needle = _find_needle(scene, around)
+    labels, objects = _objects(scene, needle)
+    parts = [part for o in objects for part in _parts(scene, labels, o)
+             if not ("top" in part.borders and {"left", "right"} & set(part.borders))]
+    whole = [p.area for p in parts if not p.borders]
+    largest = max(whole or [p.area for p in parts], default=0)
+    parts = sorted((p for p in parts if p.area >= SECOND_DROP_AREA * largest), key=lambda p: p.bbox[0])
+    if not parts:
+        raise MeasurementError("no drop found: nothing dark rises above the substrate edge")
+    rows_total, width = smooth.shape
+    line_y = scene.line_y(np.arange(width))
+    footing = ~scene.background & (np.arange(rows_total)[:, None] < line_y - TOE_PX)
+    if needle is not None:
+        footing &= ~needle.mask
+    feet, _ = ndi.label(footing, structure=np.ones((3, 3), dtype=bool))
+    ours = np.isin(feet, np.unique(feet[np.isin(labels, [p.label for p in parts])]))
+    present = ours.any(axis=0)
+    top = line_y - np.argmax(ours, axis=0)
+    ends = [[p.bbox[0], p.bbox[2]] for p in parts]
+    outside = np.flatnonzero(~present)
+    ends[0][0] = int(outside[outside < ends[0][0]].max(initial=-1)) + 1
+    ends[-1][1] = int(outside[outside > ends[-1][1]].min(initial=width)) - 1
+    for left, right in zip(ends, ends[1:], strict=False):
+        free = outside[(outside > left[1]) & (outside < right[0])]
+        if len(free):
+            left[1], right[0] = int(free[0]) - 1, int(free[-1]) + 1
+        elif right[0] > left[1] + 1:
+            left[1] = left[1] + 1 + int(np.argmin(top[left[1] + 1:right[0]]))
+            right[0] = left[1] + 1
+    return [Drop(columns=(start, end), bbox=p.bbox, borders=p.borders) for p, (start, end) in zip(parts, ends,
+                                                                                                    strict=True)]
+
+
+def _parts(scene: _Scene, labels: NDArray[np.int32], obj: _Object) -> list[_Object]:
+    """The object, or the drops it holds when its top dips between peaks (JOINED_DIP)."""
+    x0, y0, x1, y1 = obj.bbox
+    mine = labels[y0:y1 + 1, x0:x1 + 1] == obj.label
+    height = scene.line_y(np.arange(x0, x1 + 1)) - (y0 + np.argmax(mine, axis=0))
+    spans = _peak_spans(height)
+    if len(spans) == 1:
+        return [obj]
+    width = labels.shape[1]
+    parts = []
+    for a, b in spans:
+        part = mine[:, a:b + 1]
+        rows = np.flatnonzero(part.any(axis=1))
+        top_cols = np.flatnonzero(part[rows[0]])
+        borders = tuple(name for name, touched in (("left", x0 + a == 0), ("right", x0 + b == width - 1),
+                                                   ("top", y0 + rows[0] == 0)) if touched)
+        parts.append(_Object(area=int(part.sum()), bbox=(x0 + a, y0 + int(rows[0]), x0 + b, y0 + int(rows[-1])),
+                             top_xy=(x0 + a + int(top_cols.mean()), y0 + int(rows[0])), borders=borders,
+                             label=obj.label))
+    return parts
+
+
+def _peak_spans(height: NDArray[np.float64]) -> list[tuple[int, int]]:
+    """(first, last) index of each peak of a top profile, parted at the dips JOINED_DIP names."""
+    lower = np.minimum(np.maximum.accumulate(height), np.maximum.accumulate(height[::-1])[::-1])
+    deep = (lower - height > np.maximum(JOINED_DIP[0], JOINED_DIP[1] * lower)) & (lower >= MIN_DROP_HEIGHT_PX)
+    if not deep.any():
+        return [(0, len(height) - 1)]
+    cut = int(np.flatnonzero(deep)[np.argmin(height[deep])])
+    return [*_peak_spans(height[:cut + 1]), *((a + cut + 1, b + cut + 1) for a, b in _peak_spans(height[cut + 1:]))]
+
+
+def _silhouette(gray: NDArray[np.float64], smoothing_px: float, around: Surroundings | None,
+                substrate_line: Baseline | None) -> Silhouette:
+    smooth = _smooth(gray, smoothing_px)
+    level, dark = _iso_level(smooth) if around is None else (around.level, around.dark)
+    scene = _scene(smooth, level, substrate_line, around)
+    needle = _find_needle(scene, around)
+    drop = _find_drop(scene, needle, around)
+    if around is not None and substrate_line is None:
+        _check_room_below(scene, drop, around)
     outline = _drop_outline(scene, drop, dark, needle)
     height, width = gray.shape
     x0, y0, x1, _ = drop.bbox
     y1 = int(np.ceil(scene.line_y(np.array([x0, x1])).max()))
     silhouette = Silhouette(outline=outline, level=level, bbox=(x0, y0, x1, min(y1, height - 1)),
                             image_shape=(height, width), needle_width_px=None if needle is None else needle.width_px)
-    try:
-        return replace(silhouette, flags=_fit_baseline(gray, silhouette)[1])
-    except MeasurementError:
+    if substrate_line is not None:
         return silhouette
+    flags = ("roi_cuts_substrate",) if around is not None and _cuts_windows(scene, outline, around) else ()
+    try:
+        flags = _fit_baseline(gray, silhouette, around)[1] + flags
+    except MeasurementError:
+        pass
+    return replace(silhouette, flags=flags)
 
 
-def fit_baseline(gray: NDArray[np.float64], silhouette: Silhouette) -> Baseline:
+def _check_room_below(scene: _Scene, drop: _Object, around: Surroundings) -> None:
+    """Raise MeasurementError when a region ends so close below the substrate line, or above it, that the
+    rows its edge is found by (EDGE_BANDS) are missing under the drop, although the image has them."""
+    rows_total = scene.smooth.shape[0]
+    room = rows_total - 1 - float(scene.line_y(np.array([drop.bbox[0], drop.bbox[2]])).max())
+    if room < EDGE_BANDS[1][1] and "bottom" in around.goes_on(scene.smooth.shape):
+        raise _CutByRegion(f"the region of interest ends {abs(room):.0f} px {'above' if room < 0 else 'below'} the "
+                           f"substrate line; draw it at least {EDGE_BANDS[1][1]} px further down than the line")
+
+
+def fit_baseline(gray: NDArray[np.float64], silhouette: Silhouette, *,
+                 around: Surroundings | None = None) -> Baseline:
     """The substrate line, fitted robustly on short stretches of the substrate edge just outside
     each contact region (not across the full width, since the edge may rise towards the frame
-    border), first per side, then combined with both sides weighted equally."""
-    return _fit_baseline(gray, silhouette)[0]
+    border), first per side, then combined with both sides weighted equally. around is what
+    find_silhouette was given."""
+    return _fit_baseline(gray, silhouette, around)[0]
 
 
-def _fit_baseline(gray: NDArray[np.float64], silhouette: Silhouette) -> tuple[Baseline, tuple[str, ...]]:
-    """The baseline, with height_sd_px from the evidence (see HEIGHT_SD), and the flags (see FLAGS)."""
-    baseline, flags, shift = _place_baseline(gray, silhouette)
+def _fit_baseline(gray: NDArray[np.float64], silhouette: Silhouette,
+                  around: Surroundings | None) -> tuple[Baseline, tuple[str, ...]]:
+    """The baseline, with height_sd_px from the evidence (see HEIGHT_SD), and the flags (see FLAGS).
+    The substrate edge is compared with the drop's outline as far out as the whole image shows it."""
+    baseline, flags, shift = _place_baseline(gray, silhouette, around)
     drop_height = float(baseline.to_local(silhouette.outline)[:, 1].max())
     if shift is None:
         height_sd = HEIGHT_SD["gap_tips_only"] * drop_height
     elif shift:
         height_sd = HEIGHT_SD["moved"] * abs(shift)
     else:
-        excess = _soft_edge_excess(_smooth(gray, SMOOTHING_PX), silhouette.outline, baseline)
+        image, offset = (gray, (0, 0)) if around is None else (around.image, around.offset)
+        excess = _soft_edge_excess(_smooth(image, SMOOTHING_PX), silhouette.outline + offset,
+                                   replace(baseline, origin=baseline.origin + offset))
         height_sd = HEIGHT_SD["soft_edge"] * max(0.0, np.nan_to_num(excess) - HEIGHT_SD["soft_edge_free_px"])
         if height_sd > 0.0:
             flags += ("soft_substrate_edge",)
     return replace(baseline, height_sd_px=max(1.0, float(height_sd))), flags
 
 
-def _place_baseline(gray: NDArray[np.float64],
-                    silhouette: Silhouette) -> tuple[Baseline, tuple[str, ...], float | None]:
+def _cuts_windows(scene: _Scene, outline: NDArray[np.float64], around: Surroundings) -> bool:
+    """Whether the region ends inside a window beside the drop (BASELINE_SPAN), counted from its widest
+    point, although the image goes on there. Of the regions 40, 50, 60 and 80 px around the 48 benchmark
+    drops and 181 public photographs, 39 moved an angle by more than 1 degree, up to 40, and all but
+    one of them cut a window (that one moved by 0.3 of its uncertainty and has other warnings)."""
+    toe_left, toe_right = _toes(outline, scene)
+    outer_left, outer_right = _widest(outline, scene, toe_left, toe_right)
+    room = {"left": outer_left, "right": scene.smooth.shape[1] - 1 - outer_right}
+    reach = sum(_window_reach(toe_right - toe_left))
+    return any(room[side] < reach for side in room.keys() & around.goes_on(scene.smooth.shape))
+
+
+def _window_reach(drop_width: float) -> tuple[float, float]:
+    """How far outside the toe a substrate edge window starts, and how long it is (px)."""
+    return max(BASELINE_CLEAR[0], BASELINE_CLEAR[1] * drop_width), max(BASELINE_SPAN[0], BASELINE_SPAN[1] * drop_width)
+
+
+def _place_baseline(gray: NDArray[np.float64], silhouette: Silhouette,
+                    around: Surroundings | None) -> tuple[Baseline, tuple[str, ...], float | None]:
     """The baseline, its flags, and how far (px, along the normal) the gap tips or the mirror plane
     moved it from the substrate edge line: 0.0 when they did not, None when no edge line exists."""
-    scene = _scene(_smooth(gray, SMOOTHING_PX), silhouette.level)
+    scene = _scene(_smooth(gray, SMOOTHING_PX), silhouette.level, around=around)
     toe_left, toe_right = _toes(silhouette.outline, scene)
-    height = scene.height(silhouette.outline)
-    raised = _apex_run(height > TOE_PX, int(np.argmax(height)))
-    outer_left = min(toe_left, float(silhouette.outline[raised, 0].min()))
-    outer_right = max(toe_right, float(silhouette.outline[raised, 0].max()))
-    drop_width = toe_right - toe_left
-    clear = max(BASELINE_CLEAR[0], BASELINE_CLEAR[1] * drop_width)
-    span = max(BASELINE_SPAN[0], BASELINE_SPAN[1] * drop_width)
+    outer_left, outer_right = _widest(silhouette.outline, scene, toe_left, toe_right)
+    clear, span = _window_reach(toe_right - toe_left)
     width = gray.shape[1]
     columns = np.arange(width, dtype=float)
     usable = (np.isfinite(scene.substrate_y) & (columns >= 3) & (columns <= width - 4)
@@ -251,7 +484,7 @@ def _place_baseline(gray: NDArray[np.float64],
     found = [s for s in sides if s is not None]
     overhangs = min(toe_left - outer_left, outer_right - toe_right) >= WEDGE_MIN_OVERHANG_PX
     if not found:
-        tips = _wedge_tips(scene, silhouette.outline) if overhangs else None
+        tips = _wedge_tips(scene, silhouette.outline, around) if overhangs else None
         if tips is None:
             raise MeasurementError("no straight substrate edge found beside the drop; the substrate must be visible "
                                    "on at least one side of the drop")
@@ -278,7 +511,7 @@ def _place_baseline(gray: NDArray[np.float64],
     if all(m is not None for m in mirror):
         anchors, flags = baseline.to_image(np.array(mirror)), ("baseline_from_mirror_plane",)
     else:
-        tips = _wedge_tips(scene, silhouette.outline) if overhangs else None
+        tips = _wedge_tips(scene, silhouette.outline, around) if overhangs else None
         if tips is None or np.min(baseline.to_local(tips)[:, 1]) > -WEDGE_MIN_DROP_PX:
             return baseline, (), 0.0
         anchors, flags = tips, ("baseline_from_gap_tips",)
@@ -364,7 +597,8 @@ def _transition_width(profiles: list[NDArray[np.float64]]) -> float:
     return float(np.median(widths)) if widths else float("nan")
 
 
-def _wedge_tips(scene: _Scene, outline: NDArray[np.float64]) -> NDArray[np.float64] | None:
+def _wedge_tips(scene: _Scene, outline: NDArray[np.float64],
+                around: Surroundings | None) -> NDArray[np.float64] | None:
     """Image points (left, right) where the dim gap under an overhanging drop closes, or None.
 
     Under an overhang the background is often a dim glow that the iso-level counts as dark. The
@@ -372,7 +606,7 @@ def _wedge_tips(scene: _Scene, outline: NDArray[np.float64]) -> NDArray[np.float
     level, and the gap under each overhang is followed along that boundary to its innermost
     point, where the drop meets the substrate.
     """
-    level, dark = _iso_level(scene.smooth)
+    level, dark = _iso_level(scene.smooth) if around is None else (around.level, around.dark)
     bright = 2.0 * level - dark
     low = dark + WEDGE_LOW * (bright - dark)
     rows_total, width = scene.smooth.shape
@@ -469,12 +703,14 @@ class _Needle:
 @dataclass(frozen=True)
 class _Object:
     """A dark object resting on the substrate: pixel area above the cut, bounding box (x0, y0, x1,
-    y1), its topmost pixel and the image borders it touches."""
+    y1), its topmost pixel, the image borders it touches and its label among the pixels above the
+    cut (see _objects)."""
 
     area: int
     bbox: tuple[int, int, int, int]
     top_xy: tuple[int, int]
     borders: tuple[str, ...]
+    label: int
 
 
 def _smooth(gray: NDArray[np.float64], sigma: float) -> NDArray[np.float64]:
@@ -519,7 +755,10 @@ def _largest_region(mask: NDArray[np.bool_]) -> NDArray[np.bool_]:
     return labels == int(np.argmax(sizes))
 
 
-def _scene(smooth: NDArray[np.float64], level: float) -> _Scene:
+def _scene(smooth: NDArray[np.float64], level: float, substrate_line: Baseline | None = None,
+           around: Surroundings | None = None) -> _Scene:
+    """The scene at this iso level. substrate_line, or else the line of around, is the rough substrate
+    line where given, and no line is fitted."""
     rows_total, width = smooth.shape
     background = _background(smooth >= level)
     rows = np.where(background, np.arange(rows_total)[:, None], -1).max(axis=0)
@@ -529,15 +768,29 @@ def _scene(smooth: NDArray[np.float64], level: float) -> _Scene:
     above = smooth[rows[ok], cols]
     below = smooth[rows[ok] + 1, cols]
     edge_y[ok] = rows[ok] + (above - level) / np.maximum(above - below, 1e-12)
-    step_y = _step_within_background(smooth, background, level)
+    bright = float(np.median(smooth[background])) if around is None else around.bright
+    step_y = _step_within_background(smooth, background, level, bright)
     merged = np.isfinite(step_y) & ((rows == rows_total - 1) | (edge_y - step_y > MERGED_GAP_PX))
-    line, merged_line = _try_rough_line(edge_y), _try_rough_line(np.where(merged, step_y, np.nan))
-    if line is None and merged_line is None:
-        _rough_line(edge_y)
-    if _reflection_joins_background(line, merged_line, width):
-        edge_y, line = np.where(np.isfinite(step_y), step_y, edge_y), merged_line
+    if substrate_line is not None:
+        line, joined = _slope_intercept(substrate_line), False
+    elif around is not None and around.line is not None:
+        line, joined = _slope_intercept(around.line), around.joined
+    else:
+        line, merged_line = _try_rough_line(edge_y), _try_rough_line(np.where(merged, step_y, np.nan))
+        if line is None and merged_line is None:
+            _rough_line(edge_y)
+        joined = _reflection_joins_background(line, merged_line, width)
+        line = (merged_line if joined else line)[:2]
+    if joined:
+        edge_y = np.where(np.isfinite(step_y), step_y, edge_y)
     return _Scene(smooth=smooth, level=level, background=background, edge_y=edge_y,
-                  merged_y=np.where(merged, step_y, np.nan), line=line[:2])
+                  merged_y=np.where(merged, step_y, np.nan), line=line, joined=joined)
+
+
+def _slope_intercept(baseline: Baseline) -> tuple[float, float]:
+    """The baseline as (slope, intercept) of y = slope * x + intercept."""
+    slope = float(baseline.direction[1] / baseline.direction[0])
+    return slope, float(baseline.origin[1] - slope * baseline.origin[0])
 
 
 def _reflection_joins_background(line: tuple[float, float, int] | None, merged_line: tuple[float, float, int] | None,
@@ -589,7 +842,37 @@ def _rough_line(edge_y: NDArray[np.float64]) -> tuple[float, float, int]:
     return float(slope_best), float(intercept_best), int(on.sum())
 
 
-def _find_drop(scene: _Scene, needle: _Needle | None) -> _Object:
+def _find_drop(scene: _Scene, needle: _Needle | None, around: Surroundings | None) -> _Object:
+    """The one whole drop; the error for a cut one says whether the image or the region cuts it (a dark
+    object at the left, right and top borders at once is the dark background of a light drop)."""
+    objects = _objects(scene, needle)[1]
+    inner = sorted((o for o in objects if not o.borders), key=lambda o: o.area, reverse=True)
+    if not inner:
+        cut = max((o for o in objects if o.borders), key=lambda o: o.area, default=None)
+        if cut is None:
+            raise MeasurementError("no drop found: nothing dark rises above the substrate edge")
+        borders = " and ".join(cut.borders)
+        if around is not None and around.goes_on(scene.smooth.shape) & set(cut.borders) and len(cut.borders) < 3:
+            raise _CutByRegion(f"no complete drop found: the region of interest cuts the dark object on the "
+                               f"substrate at its {borders} border; draw it around one whole drop and some "
+                               f"substrate on both sides")
+        raise MeasurementError(f"no complete drop found: the dark object on the substrate touches the "
+                               f"{borders} image border (the drop is cut by the frame, or it "
+                               f"touches another drop that is); frame the image so that one whole drop and some "
+                               f"substrate on both sides are visible")
+    drop = inner[0]
+    others = [o for o in inner[1:] if o.area >= SECOND_DROP_AREA * drop.area]
+    if others:
+        where = ", ".join(f"x = {o.top_xy[0]}" for o in sorted([drop, *others], key=lambda o: o.bbox[0]))
+        raise MeasurementError(f"found {1 + len(others)} drops on the substrate (at {where}); dropangle measures "
+                               f"one drop per image: measure_drops (dropangle measure --all-drops) measures each "
+                               f"of them, or crop the image to one drop")
+    return drop
+
+
+def _objects(scene: _Scene, needle: _Needle | None) -> tuple[NDArray[np.int32], list[_Object]]:
+    """The labels of the dark pixels more than CUT_PX above the rough substrate line (a needle left
+    out), and the objects among them that rest on the line and rise at least MIN_DROP_HEIGHT_PX."""
     rows_total, width = scene.smooth.shape
     yy = np.arange(rows_total)[:, None]
     line_y = scene.line_y(np.arange(width))[None, :]
@@ -612,23 +895,8 @@ def _find_drop(scene: _Scene, needle: _Needle | None) -> _Object:
             continue
         borders = tuple(name for name, touched in (("left", left), ("right", right), ("top", top)) if k in touched)
         objects.append(_Object(area=int(areas[k]), bbox=(sl[1].start, sl[0].start, sl[1].stop - 1, sl[0].stop - 1),
-                               top_xy=(x_top, y_top), borders=borders))
-    inner = sorted((o for o in objects if not o.borders), key=lambda o: o.area, reverse=True)
-    if not inner:
-        cut = max((o for o in objects if o.borders), key=lambda o: o.area, default=None)
-        if cut is None:
-            raise MeasurementError("no drop found: nothing dark rises above the substrate edge")
-        raise MeasurementError(f"no complete drop found: the dark object on the substrate touches the "
-                               f"{' and '.join(cut.borders)} image border (the drop is cut by the frame, or it "
-                               f"touches another drop that is); frame the image so that one whole drop and some "
-                               f"substrate on both sides are visible")
-    drop = inner[0]
-    others = [o for o in inner[1:] if o.area >= SECOND_DROP_AREA * drop.area]
-    if others:
-        where = ", ".join(f"x = {o.top_xy[0]}" for o in [drop, *others])
-        raise MeasurementError(f"found {1 + len(others)} drops on the substrate (at {where}); dropangle measures "
-                               f"one drop per image, so crop the image to one drop")
-    return drop
+                               top_xy=(x_top, y_top), borders=borders, label=k))
+    return labels, objects
 
 
 def _drop_outline(scene: _Scene, drop: _Object, dark: float, needle: _Needle | None) -> NDArray[np.float64]:
@@ -669,9 +937,11 @@ def _drop_outline(scene: _Scene, drop: _Object, dark: float, needle: _Needle | N
     return np.vstack([_resample(piece, OUTLINE_STEP_PX) for piece in pieces])
 
 
-def _find_needle(scene: _Scene) -> _Needle | None:
+def _find_needle(scene: _Scene, around: Surroundings | None) -> _Needle | None:
     """The widest dark run on the top row that does not touch the left or right border, followed
-    down while its width stays the same; None when there is none."""
+    down while its width stays the same; None when there is none, or when the run is a drop cut by
+    the top border: it widens from there down (NEEDLE_SPREAD_PX), or the rows above a region
+    (around) show it narrowing."""
     rows_total, width = scene.smooth.shape
     dark = ~scene.background
     labels, n = ndi.label(dark[0])
@@ -683,14 +953,10 @@ def _find_needle(scene: _Scene) -> _Needle | None:
     lo, hi = max(runs, key=len)[[0, -1]]
     in_drop = False
     for y in range(rows_total):
-        cols = np.flatnonzero(dark[y, max(lo - 2, 0):min(hi + 3, width)]) + max(lo - 2, 0)
-        if len(cols) == 0:
+        run = _dark_run(dark[y], lo, hi)
+        if run is None:
             break
-        a, b = cols[0], cols[-1]
-        while b + 1 < width and dark[y, b + 1]:
-            b += 1
-        while a > 0 and dark[y, a - 1]:
-            a -= 1
+        a, b = run
         reference = np.median(np.subtract(right, left)) + 1 if left else hi - lo + 1
         widened = len(left) >= NEEDLE_MIN_ROWS // 2 and b - a + 1 > reference + max(4.0, 0.05 * reference)
         if widened or y >= scene.line_y(np.array([0.5 * (a + b)]))[0] - CUT_PX:
@@ -701,10 +967,40 @@ def _find_needle(scene: _Scene) -> _Needle | None:
         lo, hi = a, b
     if len(left) < NEEDLE_MIN_ROWS:
         return None
+    if in_drop and (np.median(np.subtract(right, left)) - (right[0] - left[0]) > NEEDLE_SPREAD_PX
+                    or around is not None and _narrows_upwards(around.above(width), left[0], right[0])):
+        return None
     mask = np.zeros_like(dark)
     for y, (a, b) in enumerate(zip(left, right, strict=True)):
         mask[y, max(a - 1, 0):min(b + 2, width)] = True
     return _Needle(mask=mask, width_px=_needle_width(scene.smooth, np.array(left), np.array(right)), in_drop=in_drop)
+
+
+def _narrows_upwards(above: NDArray[np.bool_], left: int, right: int) -> bool:
+    """Whether the dark run left..right on the first row of a region narrows, or ends, in the rows
+    above it: a drop does so towards its apex, while a needle runs on up to the image border."""
+    narrowest = right - left + 1 - max(4.0, 0.05 * (right - left + 1))
+    for dark in above[::-1]:
+        run = _dark_run(dark, left, right)
+        if run is None or run[1] - run[0] + 1 < narrowest:
+            return True
+        left, right = run
+    return False
+
+
+def _dark_run(dark: NDArray[np.bool_], left: int, right: int) -> tuple[int, int] | None:
+    """First and last dark column of the run on this row that continues left..right of the next one,
+    up to 2 px aside; bright gaps inside it are part of it. None when there is none."""
+    start = max(left - 2, 0)
+    cols = np.flatnonzero(dark[start:right + 3]) + start
+    if len(cols) == 0:
+        return None
+    a, b = int(cols[0]), int(cols[-1])
+    while b + 1 < len(dark) and dark[b + 1]:
+        b += 1
+    while a > 0 and dark[a - 1]:
+        a -= 1
+    return a, b
 
 
 def _needle_width(smooth: NDArray[np.float64], left: NDArray[np.int64], right: NDArray[np.int64]) -> float:
@@ -772,6 +1068,14 @@ def _toes(outline: NDArray[np.float64], scene: _Scene) -> tuple[float, float]:
     return float(x_left), float(x_right)
 
 
+def _widest(outline: NDArray[np.float64], scene: _Scene, toe_left: float, toe_right: float) -> tuple[float, float]:
+    """x of the leftmost and rightmost outline points of the drop: its toes, or farther out where it
+    overhangs them."""
+    height = scene.height(outline)
+    raised = _apex_run(height > TOE_PX, int(np.argmax(height)))
+    return min(toe_left, float(outline[raised, 0].min())), max(toe_right, float(outline[raised, 0].max()))
+
+
 def _substrate_edge(scene: _Scene, outline: NDArray[np.float64], columns: NDArray[np.bool_]) -> NDArray[np.float64]:
     """Subpixel substrate edge per column (nan outside `columns`).
 
@@ -806,12 +1110,11 @@ def _band_gray(smooth: NDArray[np.float64], x: NDArray[np.int64], y: NDArray[np.
 
 
 def _step_within_background(smooth: NDArray[np.float64], background: NDArray[np.bool_],
-                            level: float) -> NDArray[np.float64]:
+                            level: float, bright: float) -> NDArray[np.float64]:
     """Per column, the subpixel row of the largest downward step whose both sides are background,
-    or nan where no step exceeds MERGED_MIN_STEP of the background-to-level contrast. Of steps
+    or nan where no step exceeds MERGED_MIN_STEP of the bright-to-level contrast. Of steps
     equal within STEP_TIE of the contrast, the lowest (nearest the substrate) is taken, so that
     rounding differences between machines do not pick another one."""
-    bright = float(np.median(smooth[background]))
     step = np.full(smooth.shape, -np.inf)
     step[2:-2] = np.where(background[:-4] & background[4:], smooth[:-4] - smooth[4:], -np.inf)
     near_top = step >= step.max(axis=0) - STEP_TIE * (bright - level)

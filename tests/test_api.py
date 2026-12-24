@@ -124,9 +124,9 @@ def stub_pipeline(monkeypatch):
     baseline = m.baseline
     monkeypatch.setattr(api, "read_gray", lambda path: gray)
     monkeypatch.setattr(api, "as_gray", lambda image: gray)
-    monkeypatch.setattr(api, "find_silhouette", lambda g: setup["silhouette"])
-    monkeypatch.setattr(api, "fit_baseline", lambda g, s: Baseline(baseline.origin, baseline.direction,
-                                                                   setup["residual_px"], setup["side_gap_px"]))
+    monkeypatch.setattr(api, "find_silhouette", lambda g, **kw: setup["silhouette"])
+    monkeypatch.setattr(api, "fit_baseline", lambda g, s, **kw: Baseline(
+        baseline.origin, baseline.direction, setup["residual_px"], setup["side_gap_px"]))
     monkeypatch.setattr(api, "make_profile", lambda s, b: replace(m.profile, baseline=b))
     monkeypatch.setattr(api, "fit_side", fit_side)
     monkeypatch.setattr(api, "drop_size", drop_size)
@@ -215,19 +215,24 @@ def test_scale_or_explicit_method_fits_no_gravity_to_the_shape(stub_pipeline):
     assert stub_pipeline["shapes"] == []
 
 
-def test_silhouette_flags_and_a_baseline_from_the_gap_tips(stub_pipeline):
+def test_silhouette_flags_say_how_the_baseline_was_placed(stub_pipeline):
     stub_pipeline["silhouette"] = replace(stub_pipeline["silhouette"], flags=("outline_gap",))
     assert measure("drop.png", method="circle").flags == ("outline_gap",)
     stub_pipeline.update(residual_px=float("nan"), side_gap_px=float("nan"))
-    assert measure("drop.png", method="circle").flags == ("outline_gap", "baseline_from_gap_tips")
+    assert measure("drop.png", method="circle").flags == ("outline_gap",)
     stub_pipeline["silhouette"] = replace(stub_pipeline["silhouette"], flags=("baseline_from_gap_tips",))
     assert measure("drop.png").flags == ("gravity_unknown", "baseline_from_gap_tips")
+    stub_pipeline["silhouette"] = replace(stub_pipeline["silhouette"], flags=())
+    given = measure("drop.png", baseline=((100, 300), (500, 300)))
+    assert given.flags == ("gravity_unknown", "baseline_given")
+    assert math.isnan(given.baseline.residual_px) and math.isnan(given.baseline.side_gap_px)
 
 
 def test_warnings_leave_out_the_informational_flags():
-    m, _ = cap_measurement(side_flags=("foot_not_found", "gravity_bias"), flags=("gravity_unknown", "near_border"))
+    m, _ = cap_measurement(side_flags=("foot_not_found", "gravity_bias"),
+                           flags=("gravity_unknown", "baseline_given", "near_border"))
     assert INFORMATIONAL_FLAGS == {"gravity_unknown", "foot_not_found", "baseline_from_gap_tips",
-                                   "baseline_from_mirror_plane", "soft_substrate_edge"}
+                                   "baseline_from_mirror_plane", "soft_substrate_edge", "baseline_given"}
     assert warnings(m) == ("near_border", "left:gravity_bias", "right:gravity_bias")
 
 
@@ -277,6 +282,11 @@ def test_measure_raises_when_both_sides_fail(stub_pipeline):
     ({"scale_px_per_mm": 100.0, "volume_ul": 5.0}, "give only one of"),
     ({"volume_ul": 5.0, "needle_mm": 0.5}, "not the drop volume and the needle width"),
     ({"method": "young-laplace"}, "needs the pixel scale in px per mm, the drop volume in uL or the needle width"),
+    ({"roi": (0, 0, 100)}, "the region of interest must be four integers"),
+    ({"roi": (0, 0, 100.0, 100)}, "the region of interest must be four integers"),
+    ({"roi": (10, 10, 50, 300)}, "is 40 x 290 px; it must be at least 64 px wide and high"),
+    ({"baseline": ((0, 300), (5, 300))}, "are 5.0 px apart"),
+    ({"baseline": ((0, 300), (100, 400))}, "is tilted 45.0 degrees"),
 ])
 def test_invalid_options_raise_before_any_image_is_read(kw, message, monkeypatch):
     monkeypatch.setattr(api, "measure", lambda *a, **k: pytest.fail("an image was read"))
@@ -394,3 +404,261 @@ def test_a_large_image_falls_back_to_full_size(monkeypatch):
     monkeypatch.setattr(api, "_measure", lambda gray, step, *args: (_ for _ in ()).throw(MeasurementError(f"s{step}")))
     with pytest.raises(MeasurementError, match="^s2$"):
         measure(big)
+
+
+def test_measure_many_merges_overrides_field_by_field(tmp_path, monkeypatch):
+    m, _ = cap_measurement()
+    calls = {}
+
+    def fake_measure(path, **kw):
+        calls[path.name] = (kw["roi"], kw["baseline"])
+        return replace(m, source=path.name)
+
+    for folder in ("a", "b"):
+        (tmp_path / folder).mkdir()
+        for name in ("one.png", "two.png"):
+            (tmp_path / folder / name).write_bytes(b"")
+    (tmp_path / "a" / "three.png").write_bytes(b"")
+    overrides = tmp_path / "overrides.csv"
+    overrides.write_text("image,roi_x0,roi_y0,roi_x1,roi_y1,baseline_xa,baseline_ya,baseline_xb,baseline_yb\n"
+                         "three.png,1,2,301,402,,,,\n"
+                         f"{tmp_path / 'a' / 'one.png'},,,,,0,300,640,310\n", encoding="utf-8")
+    monkeypatch.setattr(api, "measure", fake_measure)
+    roi, line = (0, 0, 640, 480), ((0.0, 290.0), (640.0, 290.0))
+    results = list(measure_many([tmp_path / "a"], roi=roi, baseline=line, overrides=overrides))
+    assert [r.source for r in results] == ["one.png", "three.png", "two.png"]
+    assert calls == {"one.png": (roi, ((0.0, 300.0), (640.0, 310.0))), "three.png": ((1, 2, 301, 402), line),
+                     "two.png": (roi, line)}
+    calls.clear()
+    from dropangle.overrides import Override
+
+    table = {"one.png": Override(roi=(5, 5, 105, 105))}
+    list(measure_many([tmp_path / "a" / "one.png", tmp_path / "a" / "two.png"], overrides=table))
+    assert calls == {"one.png": ((5, 5, 105, 105), None), "two.png": (None, None)}
+    with pytest.raises(ValueError, match="the override row one.png matches 2 different images"):
+        measure_many([tmp_path / "a", tmp_path / "b"], overrides=table)
+    overrides.write_text("image,roi_x0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="line 1: the header must name"):
+        measure_many([tmp_path / "a"], overrides=overrides)
+    with pytest.raises(OSError):
+        measure_many([tmp_path / "a"], overrides=tmp_path / "none.csv")
+
+
+ROI_IMAGES = ["al-4ul-8.png", "cfrp-4ul-7.png", "cfrp-8ul-5.png"]
+ROI_MARGIN_PX = 80
+"""Room left around the drop's bounding box: it holds the substrate the baseline is fitted on,
+which runs up to max(50, a tenth of the base width) px beyond each contact point."""
+
+
+def _roi_around(m: Measurement, margin: int) -> tuple[int, int, int, int]:
+    x0, y0, x1, y1 = m.silhouette.bbox
+    height, width = m.silhouette.image_shape
+    return max(x0 - margin, 0), max(y0 - margin, 0), min(x1 + 1 + margin, width), min(y1 + 1 + margin, height)
+
+
+@pytest.mark.parametrize("name", ROI_IMAGES)
+def test_a_region_around_the_drop_reads_like_the_whole_image(name):
+    whole = measure(IMAGES / name, method="circle")
+    roi = _roi_around(whole, ROI_MARGIN_PX)
+    part = measure(IMAGES / name, method="circle", roi=roi)
+    assert part.roi == roi and whole.roi is None and part.image_step == 1
+    for side in ("left", "right"):
+        a, b = getattr(whole, side), getattr(part, side)
+        assert b.angle_deg == pytest.approx(a.angle_deg, abs=0.05)
+        assert np.hypot(*np.subtract(part.to_image(b.contact_xy), whole.to_image(a.contact_xy))) <= 0.1
+        assert b.contact_xy[0] == pytest.approx(a.contact_xy[0] - roi[0], abs=0.1)
+    cells, whole_cells = row(part), row(whole)
+    assert float(cells["left_contact_x"]) == pytest.approx(float(whole_cells["left_contact_x"]), abs=0.1)
+    assert float(cells["right_contact_y"]) == pytest.approx(float(whole_cells["right_contact_y"]), abs=0.1)
+
+
+def test_a_region_keeps_sizes_and_the_scale_in_file_pixels():
+    from dropangle.imageio import read_gray
+
+    gray = read_gray(IMAGES / "al-8ul-2.png")
+    whole = measure(gray, scale_px_per_mm=133.0)
+    part = measure(gray, scale_px_per_mm=133.0, roi=_roi_around(whole, ROI_MARGIN_PX))
+    assert part.source == "<array>" and part.scale_px_per_mm == 133.0
+    assert part.base_width_mm == pytest.approx(whole.base_width_mm, abs=1.5 / 133.0)
+    assert part.height_mm == pytest.approx(whole.height_mm, abs=0.2 / 133.0)
+    assert part.volume_ul == pytest.approx(whole.volume_ul, rel=5e-3)
+
+
+def test_a_large_region_is_measured_on_blocks_and_retried_at_full_size(monkeypatch):
+    from dropangle.imageio import read_gray
+
+    gray = read_gray(IMAGES / "al-8ul-2.png")
+    small = measure(gray, method="circle")
+    big = np.kron(gray, np.ones((3, 3)))
+    x0, y0, x1, y1 = small.silhouette.bbox
+    roi = (3 * (x0 - 90), 3 * (y0 - 90), 3 * (x1 + 91), 3 * (y1 + 91))
+    part = measure(big, method="circle", roi=roi)
+    assert part.image_step == 2 and part.roi == roi
+    for side in ("left", "right"):
+        a, b = getattr(small, side), getattr(part, side)
+        assert b.angle_deg == pytest.approx(a.angle_deg, abs=0.3)
+        assert np.hypot(*np.subtract(part.to_image(b.contact_xy), 3 * np.add(a.contact_xy, 1 / 3))) <= 3.0
+    real = api._measure
+    steps = []
+
+    def reduced_fails(gray, step, *args):
+        steps.append((step, gray.shape))
+        if step > 1:
+            raise MeasurementError("reduced grid failed")
+        return real(gray, step, *args)
+
+    monkeypatch.setattr(api, "_measure", reduced_fails)
+    full = measure(big, method="circle", roi=roi)
+    assert full.image_step == 1 and full.roi == roi
+    assert steps == [(2, ((roi[3] - roi[1]) // 2, (roi[2] - roi[0]) // 2)), (1, (roi[3] - roi[1], roi[2] - roi[0]))]
+    assert np.hypot(*np.subtract(full.to_image(full.left.contact_xy), part.to_image(part.left.contact_xy))) <= 10.0
+
+
+@pytest.mark.parametrize("roi, message", [
+    ((0, 0, 1281, 960), "reaches outside the image, which is 1280 x 960 px"),
+    ((1200, 900, 1300, 1000), "reaches outside the image"),
+])
+def test_a_region_outside_the_image_is_refused(roi, message):
+    with pytest.raises(MeasurementError, match=message):
+        measure(IMAGES / "al-8ul-2.png", roi=roi)
+    (result,) = measure_many(IMAGES / "al-8ul-2.png", roi=roi)
+    assert isinstance(result, Failure) and message in result.message
+
+
+def _points(baseline: Baseline, dh: float = 0.0) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Two image points 700 px apart, beside the drop, on the baseline moved by dh along its normal
+    (positive: up)."""
+    ends = baseline.shifted(dh).to_image(np.array([[-350.0, 0.0], [350.0, 0.0]]))
+    return (float(ends[0, 0]), float(ends[0, 1])), (float(ends[1, 0]), float(ends[1, 1]))
+
+
+def _circle_angle(fit: dict[str, float], level: float) -> float:
+    """The angle where a fitted circle (baseline coordinates) crosses the line h = level."""
+    return math.degrees(math.acos((level - fit["centre_h"]) / fit["radius"]))
+
+
+GIVEN_IMAGES = ["al-4ul-2.png", "cfrp-8ul-5.png", "cfrp-12ul-2.png"]
+
+
+@pytest.mark.parametrize("name", GIVEN_IMAGES)
+def test_the_fitted_baseline_given_back_reproduces_the_angles(name):
+    fitted = measure(IMAGES / name, method="circle")
+    given = measure(IMAGES / name, method="circle", baseline=_points(fitted.baseline))
+    assert "baseline_given" in given.flags and "baseline_from_gap_tips" not in given.flags
+    assert given.baseline.height_sd_px == 1.0
+    for side in ("left", "right"):
+        assert getattr(given, side).angle_deg == pytest.approx(getattr(fitted, side).angle_deg, abs=0.05)
+    cells = row(given)
+    assert cells["baseline_residual_px"] == "nan" and "baseline_given" in cells["flags"]
+    assert "baseline_given" not in warnings(given)
+
+
+@pytest.mark.parametrize("name", GIVEN_IMAGES)
+@pytest.mark.parametrize("dh", [-2.0, 1.0])
+def test_a_moved_baseline_changes_the_angle_as_the_uncertainty_model_predicts(name, dh):
+    """The uncertainty model (fitting.fit_side) reads the fitted curve where it crosses the baseline
+    moved by +-1 px or more; for the circle that is the fitted circle cut at h = dh. Measuring with
+    the line really moved also refits the window, which on the benchmark images keeps the change
+    within 0.7 to 1.3 times the prediction."""
+    fitted = measure(IMAGES / name, method="circle")
+    moved = measure(IMAGES / name, method="circle", baseline=_points(fitted.baseline, dh))
+    for side in ("left", "right"):
+        r = getattr(fitted, side)
+        predicted = _circle_angle(r.fit, dh) - r.angle_deg
+        change = getattr(moved, side).angle_deg - r.angle_deg
+        assert math.copysign(1.0, change) == -math.copysign(1.0, dh)
+        assert 0.6 <= change / predicted <= 1.5
+
+
+@pytest.mark.parametrize("points, height_sd", [
+    ((-500.0, 500.0), 1.0),
+    ((-160.0, 160.0), 1.0),
+    ((-75.0, 75.0), 1.58),
+    ((-6.0, 6.0), 17.7),
+    ((-300.0, -288.0), 52.3),
+])
+def test_points_close_together_or_beside_the_drop_widen_the_baseline_height(points, height_sd):
+    """The points are good to 1 px each: at a contact point 150 px from the middle of the drop, the
+    line through them is good to 1 px times the lever arm."""
+    from test_silhouette import render_cap
+
+    cap = render_cap(90, half_base=150.0, shape=(480, 1000), contact=(500.0, 330.0), supersample=2)
+    m = measure(cap.image, method="circle", baseline=tuple((500.0 + x, 330.0) for x in points))
+    assert m.baseline.height_sd_px == pytest.approx(height_sd, rel=0.05)
+    assert ("left:uncertain" in warnings(m)) == (height_sd > 10.0)
+    assert m.left.angle_deg == pytest.approx(90.0, abs=0.5)
+
+
+def test_a_baseline_from_two_points_12_px_apart_covers_a_click_1_px_off():
+    path = IMAGES / "al-4ul-5.png"
+    fitted = measure(path, method="circle")
+    given = measure(path, method="circle", baseline=((255, 646.2), (267, 645.2)))
+    for a, b in ((given.left, fitted.left), (given.right, fitted.right)):
+        assert a.uncertainty_deg > abs(a.angle_deg - b.angle_deg) > 2.0
+    assert {"left:uncertain", "right:uncertain"} <= set(warnings(given))
+
+
+@pytest.mark.parametrize("name", GIVEN_IMAGES)
+@pytest.mark.parametrize("dh, flagged", [(-3.0, False), (0.0, False), (3.0, False), (6.0, True), (10.0, True)])
+def test_a_baseline_well_above_the_substrate_edge_is_flagged(name, dh, flagged):
+    """Below the edge the outline ends above the line, which the uncertainty accounts for."""
+    fitted = measure(IMAGES / name, method="circle")
+    given = measure(IMAGES / name, method="circle", baseline=_points(fitted.baseline, dh))
+    assert ("baseline_off_edge" in warnings(given)) is flagged
+
+
+def test_a_baseline_is_not_off_an_edge_that_cannot_be_found():
+    from test_silhouette import render_cap
+
+    cap = render_cap(20, half_base=300.0)
+    assert "baseline_off_edge" not in measure(cap.image, method="circle", baseline=((0, 324), (639, 324))).flags
+
+
+def test_a_given_baseline_measures_a_drop_without_a_substrate_edge_of_its_own():
+    from test_silhouette import render_cap
+
+    cap = render_cap(20, half_base=300.0)
+    with pytest.raises(MeasurementError, match="no substrate edge found"):
+        measure(cap.image, method="circle")
+    m = measure(cap.image, method="circle", baseline=((0, 330), (639, 330)))
+    assert m.flags == ("baseline_given", "near_border") and m.baseline.height_sd_px == 1.0
+    assert m.left.angle_deg == pytest.approx(20.0, abs=0.5) and m.right.angle_deg == pytest.approx(20.0, abs=0.5)
+    for side, contact in zip(("left", "right"), cap.contacts, strict=True):
+        assert np.hypot(*np.subtract(getattr(m, side).contact_xy, contact)) <= 1.0
+
+
+@pytest.mark.parametrize("angle", [90, 120])
+def test_a_given_baseline_under_a_dark_band_widens_the_uncertainty(angle):
+    """The background dims towards the substrate below the iso level, so the band above the given
+    line joins the drop to the image borders: the outline ends at the band's top and the angle is
+    extrapolated down to the line, which the uncertainty and the "uncertain" flag show."""
+    from test_silhouette import render_cap
+
+    cap = render_cap(angle, glow=(30.0, 0.25))
+    m = measure(cap.image, method="circle", baseline=((0, 330), (639, 330)))
+    gap = min(float(f[:, 1].min()) for f in (m.profile.left, m.profile.right))
+    assert gap > 5.0 and m.baseline.height_sd_px > 3.0
+    for side in ("left", "right"):
+        r = getattr(m, side)
+        assert r.angle_deg == pytest.approx(angle, abs=1.0)
+        assert "uncertain" in r.flags
+
+
+def test_a_baseline_that_misses_the_region_is_refused():
+    with pytest.raises(MeasurementError, match="runs at y = 900.0 px at the middle of the region measured, outside "
+                                               "its rows 300 to 799"):
+        measure(IMAGES / "al-8ul-2.png", roi=(300, 300, 1000, 800), baseline=((0, 900), (1279, 900)))
+    with pytest.raises(MeasurementError, match="outside its rows 0 to 959"):
+        measure(IMAGES / "al-8ul-2.png", baseline=((0, -20), (1279, -20)))
+
+
+def test_a_given_baseline_in_a_region_is_mapped_into_it():
+    fitted = measure(IMAGES / "cfrp-8ul-5.png", method="circle")
+    roi = _roi_around(fitted, ROI_MARGIN_PX)
+    m = measure(IMAGES / "cfrp-8ul-5.png", method="circle", roi=roi, baseline=_points(fitted.baseline))
+    assert m.roi == roi and "baseline_given" in m.flags
+    assert m.baseline.tilt_deg == pytest.approx(fitted.baseline.tilt_deg, abs=1e-9)
+    origin = m.to_image(tuple(m.baseline.origin))
+    assert fitted.baseline.to_local(np.array([origin]))[0, 1] == pytest.approx(0.0, abs=1e-9)
+    for side in ("left", "right"):
+        assert getattr(m, side).angle_deg == pytest.approx(getattr(fitted, side).angle_deg, abs=0.05)

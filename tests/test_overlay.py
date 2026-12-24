@@ -115,3 +115,38 @@ def test_plot_takes_the_image_path_or_the_array():
     by_array = dropangle.plot(m, dropangle.imageio.read_gray(path))
     assert by_path.get_xlim() == by_array.get_xlim() and by_path.get_ylim() == by_array.get_ylim()
     assert len(by_path.lines) == len(by_array.lines) > 0
+
+
+def test_overlay_of_a_region_shows_that_region_of_the_whole_image():
+    m, gray = cap_measurement()
+    big = np.full((600, 900), 0.9)
+    big[50:450, 200:800] = gray
+    roi = (200, 50, 800, 450)
+    ax = plot(replace(m, roi=roi), big)
+    shown = np.asarray(ax.images[0].get_array())
+    assert shown.shape == gray.shape and np.array_equal(shown, gray)
+    assert np.array_equal(_line(ax, "left-contact"), [m.left.contact_xy])
+    with pytest.raises(ValueError, match=r"made on the region \(200, 50, 800, 450\), which does not fit in this "
+                                         r"600 x 400 px image; pass the whole measured image"):
+        plot(replace(m, roi=roi), gray)
+
+
+def test_overlay_of_a_region_on_blocks_lines_up_with_the_outline():
+    from conftest import IMAGES
+
+    import dropangle
+
+    gray = dropangle.imageio.read_gray(IMAGES / "al-8ul-2.png")
+    big = np.kron(gray, np.ones((3, 3)))
+    whole = dropangle.measure(gray, method="circle")
+    x0, y0, x1, y1 = whole.silhouette.bbox
+    roi = (3 * (x0 - 90), 3 * (y0 - 90), 3 * (x1 + 91), 3 * (y1 + 91))
+    m = dropangle.measure(big, method="circle", roi=roi)
+    assert m.image_step == 2
+    shown = np.asarray(plot(m, big).images[0].get_array())
+    region = dropangle.imageio.downsample(big[roi[1]:roi[3], roi[0]:roi[2]], 2)
+    assert np.array_equal(shown, region)
+    outline = np.round(m.silhouette.outline).astype(int)
+    level = m.silhouette.level
+    inside = shown[outline[:, 1], outline[:, 0]]
+    assert np.median(np.abs(inside - level)) < 0.25

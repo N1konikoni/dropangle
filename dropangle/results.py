@@ -18,12 +18,14 @@ TEXT_COLUMNS = frozenset({"source", "method", "scale_source", "flags", "error"})
 
 
 INFORMATIONAL_FLAGS = frozenset({"gravity_unknown", "foot_not_found", "baseline_from_gap_tips",
-                                 "baseline_from_mirror_plane", "soft_substrate_edge"})
+                                 "baseline_from_mirror_plane", "soft_substrate_edge", "baseline_given"})
 """Flags that say how a result was made rather than cast doubt on it: gravity_unknown on every
 measurement made without a pixel scale, foot_not_found on most drops whose outline meets the
-substrate without a visible fillet, and the three baseline notes from the silhouette stage, whose
+substrate without a visible fillet, the three baseline notes from the silhouette stage, whose
 doubt enters each side's uncertainty through Baseline.height_sd_px (and so the "uncertain" flag
-where it matters for the angle). Every other flag is a warning."""
+where it matters for the angle), and baseline_given on every measurement whose baseline the caller
+gave (measure's baseline), whose height_sd_px grows where the outline ends above that line. Every
+other flag is a warning."""
 
 
 def all_flags(measurement: Measurement) -> tuple[str, ...]:

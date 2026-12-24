@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pytest
@@ -12,7 +12,7 @@ from conftest import IMAGES, REPO
 from scipy import ndimage as ndi
 
 from dropangle.imageio import read_gray
-from dropangle.silhouette import FLAGS, find_silhouette, fit_baseline, make_profile
+from dropangle.silhouette import FLAGS, find_silhouette, fit_baseline, make_profile, surroundings
 from dropangle.types import Baseline, MeasurementError, Profile, Silhouette
 
 sys.path.insert(0, str(REPO / "tools"))
@@ -300,3 +300,35 @@ def test_large_foot_rule(foot, flagged):
     profile = Profile(baseline=baseline, left=np.zeros((2, 2)), right=np.zeros((2, 2)), apex_h=100.0,
                       foot_h={"left": foot, "right": None})
     assert _large_foot(profile) is flagged
+
+
+def test_given_levels_place_the_outline():
+    cap = render_cap(60)
+    own = find_silhouette(cap.image)
+    whole = surroundings(cap.image)
+    assert own.level == whole.level
+    assert find_silhouette(cap.image, around=whole).outline.tolist() == own.outline.tolist()
+    lower = find_silhouette(cap.image, around=replace(whole, level=whole.level - 0.2))
+    assert lower.level == whole.level - 0.2
+    inward = lower.outline[:, 1].min() - own.outline[:, 1].min()
+    assert 0.1 < inward < 2.0, "a darker level puts the apex lower, inside the drop"
+
+
+def test_a_given_substrate_line_replaces_the_rough_one():
+    cap = render_cap(20, half_base=300.0)
+    with pytest.raises(MeasurementError, match="no substrate edge found"):
+        find_silhouette(cap.image)
+    silhouette = find_silhouette(cap.image, substrate_line=cap.line)
+    assert silhouette.flags == ()
+    sh = cap.line.to_local(silhouette.outline)
+    assert sh[:, 1].max() == pytest.approx(cap.height_px, abs=1.0)
+    assert sh[:, 0].min() < -295.0 and sh[:, 0].max() > 295.0
+
+
+def test_under_a_dark_band_the_outline_ends_at_its_top():
+    cap = render_cap(120, glow=(30.0, 0.25))
+    silhouette = find_silhouette(cap.image, substrate_line=cap.line)
+    assert silhouette.flags == ()
+    profile = make_profile(silhouette, cap.line)
+    for side in ("left", "right"):
+        assert 5.0 < profile.flank(side)[:, 1].min() < 20.0

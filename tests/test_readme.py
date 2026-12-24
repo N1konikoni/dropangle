@@ -24,6 +24,7 @@ SHOWN_OUTPUT = {BLOCKS[i][1]: BLOCKS[i + 1][1] for i in range(len(BLOCKS) - 1)
 @pytest.fixture
 def workdir(tmp_path, monkeypatch):
     shutil.copytree(IMAGES, tmp_path / "benchmark" / "images")
+    shutil.copytree(REPO / "docs" / "examples", tmp_path / "docs" / "examples")
     monkeypatch.chdir(tmp_path)
     return tmp_path
 

@@ -27,7 +27,8 @@ def plot(measurement: Measurement, image: str | os.PathLike[str] | ArrayLike, ax
     """Draw the image cropped around the drop, with the outline, baseline, contact points, the
     fitted curve and tangent on each side, the angles with their uncertainty, and the flags.
 
-    image is the measured image: its file path, or the gray or colour array.
+    image is the measured image: its file path, or the gray or colour array; the whole image also
+    when a region of it was measured (Measurement.roi), which is cut out here the same way.
     Without ax, a new matplotlib Figure (not managed by pyplot) is created; save it with
     plot(m, "drop.png").figure.savefig("overlay.png").
     """
@@ -36,6 +37,12 @@ def plot(measurement: Measurement, image: str | os.PathLike[str] | ArrayLike, ax
 
     gray = read_gray(image) if isinstance(image, (str, os.PathLike)) else as_gray(np.asarray(image))
     m = measurement
+    if m.roi is not None:
+        x0, y0, x1, y1 = m.roi
+        if x1 > gray.shape[1] or y1 > gray.shape[0]:
+            raise ValueError(f"the measurement was made on the region ({x0}, {y0}, {x1}, {y1}), which does not fit "
+                             f"in this {gray.shape[1]} x {gray.shape[0]} px image; pass the whole measured image")
+        gray = gray[y0:y1, x0:x1]
     gray = downsample(gray, m.image_step)
     title = f"{m.source}  |  {m.method}  |  mean {m.mean_deg:.2f}°"
     if m.volume_ul is not None:

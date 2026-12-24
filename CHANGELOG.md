@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.2.0
+
+- Region of interest and manual baseline: `measure(..., roi=(x0, y0, x1, y1), baseline=((xa, ya),
+  (xb, yb)))` in the image file's pixels, and `dropangle measure --roi X0 Y0 X1 Y1` and
+  `--baseline XA YA XB YB` for every image. A given baseline carries the note `baseline_given`.
+  `Measurement.roi` records the region; CSV contact points and overlays stay in the file's pixels.
+  Neither changes a result silently: `roi_moves_baseline`, `roi_cuts_substrate` and
+  `baseline_off_edge` warn, points close together or beside the drop widen the uncertainty, and a
+  region that cuts the drop fails.
+- Per-image regions and baselines from an overrides CSV: `dropangle measure --overrides FILE` and
+  `measure_many(..., overrides=...)`, with the columns `image, roi_x0, roi_y0, roi_x1, roi_y1,
+  baseline_xa, baseline_ya, baseline_xb, baseline_yb`.
+- Several drops per image: `measure_drops`, `measure_many(..., all_drops=True)` and
+  `dropangle measure --all-drops`, one result per drop named `IMAGE#1`, `IMAGE#2`, ...
+  (`Measurement.drop_index`), with the new warning `near_neighbour`. Without them, the error for an
+  image with several drops names `--all-drops`.
+- `dropangle pick IMAGE... --overrides FILE`: drag a region of interest and click a baseline per
+  image with the mouse; the values go to the overrides CSV.
+- Surface free energy: `dropangle.sfe.surface_energy` and `dropangle sfe LIQUID=ANGLE[+-UNC]` or
+  `LIQUID=results.csv`, by OWRK, Wu, van Oss-Chaudhury-Good and Neumann's equation of state, with
+  Monte Carlo uncertainties from the angles and probe liquids from van Oss (2006).
+- Fixed: a drop cut by the top of the image could be measured as if a needle entered it.
+- Changed: the built-in surface tensions of formamide (58.0 mN/m, was 58.2), ethylene glycol (48.0,
+  was 47.7) and glycerol (64.0, was 63.4) now match the surface-energy table. Young-Laplace angles
+  of drops of these liquids move slightly.
+- Fixed: a side of a Young-Laplace fit could fail or not on a change of 0.2 % in the liquid's
+  properties, the volume or the scale. Such sides are now measured, with `poor_fit` or `uncertain`
+  where the fit is bad.
+- Fixed: `--liquid` together with `--density-surface-tension` was accepted on Python 3.11.
+- Fixed: where the substrate and a glow band make steps of exactly the same height, x86_64 and
+  arm64 builds could place the baseline on different ones; the lowest is now taken on both.
+
 ## 0.1.0
 
 First release.

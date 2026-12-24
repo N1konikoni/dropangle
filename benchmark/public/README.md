@@ -69,15 +69,15 @@ all references, for photographs) with no warning.
 | alkhalid | circle | exact angle | 100 | 1 | 26 | 3.03 | -2.93 | -10.8 to 4.9 | 21.57 | 0 |
 | alkhalid | circle-noscale | exact angle | 100 | 1 | 26 | 3.03 | -2.93 | -10.8 to 4.9 | 21.57 | 0 |
 | alkhalid | young-laplace | exact angle | 100 | 1 | 1 | 0.20 | -0.05 | -1.0 to 0.9 | 5.73 | 0 |
-| haze | auto | ImageJ ellipse | 267 | 70 | 46 | 5.32 | 5.14 | -10.7 to 21.0 | 81.46 | 1 |
+| haze | auto | ImageJ ellipse | 267 | 70 | 44 | 5.33 | 5.16 | -10.7 to 21.0 | 81.46 | 1 |
 | haze | circle | ImageJ ellipse | 267 | 71 | 65 | 5.54 | 5.13 | -17.8 to 28.1 | 94.26 | 1 |
 | paired | auto | SmartDrop | 80 | 11 | 65 | 12.45 | -10.15 | -34.6 to 14.3 | 56.70 | 1 |
 | paired | circle | SmartDrop | 80 | 12 | 67 | 18.79 | -18.53 | -38.9 to 1.8 | 45.55 | 0 |
-| pompffe | auto | goniometer, mean of 12 drops | 96 | 4 | 58 | 5.17 | 3.66 | -6.8 to 14.1 | 15.99 | 1 |
-| pompffe | auto-noscale | goniometer, mean of 12 drops | 96 | 4 | 56 | 5.19 | 3.54 | -7.4 to 14.4 | 19.29 | 1 |
+| pompffe | auto | goniometer, mean of 12 drops | 96 | 4 | 57 | 5.22 | 3.53 | -7.1 to 14.2 | 15.99 | 1 |
+| pompffe | auto-noscale | goniometer, mean of 12 drops | 96 | 4 | 54 | 5.19 | 3.40 | -7.7 to 14.5 | 19.29 | 1 |
 | pompffe | circle | goniometer, mean of 12 drops | 96 | 4 | 65 | 3.91 | 1.75 | -7.6 to 11.1 | 16.10 | 0 |
 | pompffe | circle-noscale | goniometer, mean of 12 drops | 96 | 4 | 65 | 3.91 | 1.75 | -7.6 to 11.1 | 16.10 | 0 |
-| pompffe | young-laplace | goniometer, mean of 12 drops | 96 | 4 | 58 | 5.17 | 3.66 | -6.8 to 14.1 | 15.99 | 1 |
+| pompffe | young-laplace | goniometer, mean of 12 drops | 96 | 4 | 57 | 5.22 | 3.53 | -7.1 to 14.2 | 15.99 | 1 |
 
 The references and another tool on the same images, for comparison:
 
@@ -94,6 +94,39 @@ The silent errors left in scope are three images, each listed with its reason in
 `KNOWN_SILENT` in `tests/test_public_benchmark.py`: a Haze image whose reference does not fit the
 drop's own width and height, a Paired drop whose foot runs into a glow band at about 5 % contrast,
 and a translucent drop on PTFE. The test fails on any new one.
+
+## Surface free energy
+
+`python benchmark/public/surface_energy.py`, after `run.py pompffe --method auto circle`, computes the
+surface free energy of POM and PTFE from the goniometer's angles and from dropangle's on the same
+images, in mJ/m2:
+
+| solid | method | liquids | authors | goniometer | dropangle auto | dropangle circle |
+|---|---|---|---|---|---|---|
+| POM | OWRK | water, diiodomethane | 43.0 (other drops) | 45.0 +- 0.5 | 42.6 +- 0.9 | 43.3 +- 0.6 |
+| POM | Neumann | water | 37.3 | 38.0 +- 0.7 | 38.0 +- 1.3 | 37.3 +- 0.8 |
+| POM | Neumann | formamide | 38.0 | 37.6 +- 0.4 | 37.7 +- 0.6 | 38.6 +- 0.9 |
+| POM | Neumann | diiodomethane | 40.3 | 41.1 +- 0.3 | 38.5 +- 0.4 | 39.8 +- 0.4 |
+| POM | Neumann | 1-bromonaphthalene | 42.2 | 42.2 +- 0.2 | 41.5 +- 0.5 | 41.8 +- 0.4 |
+| PTFE | OWRK | water, diiodomethane | 17.9 (other drops) | 17.7 +- 0.2 | 14.4 +- 0.3 | 16.4 +- 0.3 |
+| PTFE | Neumann | water | 18.2 | 18.1 +- 0.4 | 15.7 +- 0.7 | 16.5 +- 0.7 |
+| PTFE | Neumann | formamide | 20.1 | 20.0 +- 0.5 | 18.9 +- 0.6 | 19.5 +- 0.7 |
+| PTFE | Neumann | diiodomethane | 20.4 | 21.2 +- 0.2 | 18.2 +- 0.3 | 20.2 +- 0.3 |
+| PTFE | Neumann | 1-bromonaphthalene | 23.3 | 23.6 +- 0.5 | 20.6 +- 1.1 | 21.6 +- 1.0 |
+
+The authors published Neumann values for these drops (Int. J. Adhes. Adhes. 2024, arXiv 2312.02077,
+Table A.1, with slightly different surface tensions and form of the equation) and OWRK values for
+other drops of the same materials (2018, arXiv 1810.10904). From the goniometer's angles dropangle
+agrees with their Neumann values within 1 mJ/m2. From its own angles it reads up to 3 mJ/m2 lower on
+PTFE, because its Young-Laplace angles are higher than the goniometer's.
+
+## Several drops in one image
+
+46 Haze photographs show several drops. `--all-drops` finds 103 drops in them and measures 77; of the
+other 26, 7 are cut by the frame, 4 touch a neighbour, 3 have no room beside them and 12 fail like the
+single drops on quartz and mica, which are seen from above. The sheets give one row per photograph
+without saying which drop it is; where the base width settles it (19 photographs), the mean absolute
+difference to ImageJ's ellipse fit is 3.6 degrees.
 
 ## Citations
 
