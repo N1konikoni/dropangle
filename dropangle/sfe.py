@@ -86,6 +86,13 @@ ILL_CONDITIONED = {"owrk": 10.0, "wu": 10.0, "vocg": 20.0}
 poorly separated. OWRK: 2.4 to 8.7 for the pairs of PROBE_LIQUIDS with an apolar liquid or water,
 14 to 28 for two of formamide, ethylene glycol and glycerol. van Oss-Chaudhury-Good: about 5 with
 water among the liquids, 40 to 250 without."""
+MISFIT_DEG = 2.0
+MISFIT_SDS = 3.0
+"""A residual above both MISFIT_DEG and MISFIT_SDS times the angles' RMS uncertainty is noted: the liquids
+do not agree on one solid under the method. Angles made from a solid with noise of 1 degree stay
+below 1 degree."""
+MAX_ANGLE_UNCERTAINTY_DEG = 10.0
+"""A (mean, uncertainty) pair with more than this is refused: it is more likely the angles of two drops."""
 WU_STARTS = np.array(list(itertools.product((1.0, 8.0, 20.0, 45.0), (0.5, 5.0, 15.0, 40.0)))).T
 """(dispersive, polar) starting points of the Wu fit, spanning the solids in practice."""
 WU_SAME_FIT = 1e-3
@@ -116,6 +123,9 @@ class ProbeLiquid:
     source: str = ""
 
     def __post_init__(self) -> None:
+        for part, value in (("dispersive", self.dispersive), ("acid", self.acid), ("base", self.base)):
+            if value is not None and not math.isfinite(value):
+                raise ValueError(f"{part} part of {self.name} must be a number, got {value}")
         if not 1 <= self.total <= 1000:
             raise ValueError(f"surface tension of {self.name} must be in mJ/m2 (water 72.8), got {self.total:g}")
         if self.dispersive is not None and not 0 <= self.dispersive <= self.total:
@@ -187,9 +197,10 @@ class SurfaceEnergy:
     uncertainty  standard uncertainty of total and of each component from the angles' uncertainties
                 (half the central 68 % of the Monte Carlo draws).
     inputs      the liquids and angles used.
-    residual_deg  root mean square of measured minus fitted angle over the liquids, when there are
-                more liquids than unknowns (else None): far above the angles' uncertainties, it says
-                that the model does not fit these liquids together.
+    residual_deg  root mean square of measured minus fitted angle over the liquids, when the fit
+                cannot match them all: more liquids than unknowns, or a part held at 0 (else None).
+                Far above the angles' uncertainties, it says that the method does not fit these
+                liquids together, and a note repeats that.
     notes       components held at a bound, missing uncertainties and similar remarks.
     """
 
@@ -213,12 +224,15 @@ def surface_energy(angles: Mapping[str, AngleValue], method: SfeMethod = "owrk",
     number, a (mean, standard uncertainty) tuple, or a list of the angles of several drops (mean and
     SD/sqrt(n); see read_angles for a results CSV). liquids adds or replaces probe liquids.
     Raises ValueError when the input cannot give an answer: an unknown liquid, an angle outside 0 to
-    180, or liquids that do not determine the method's unknowns.
+    180, or liquids that do not determine the method's unknowns. Mind the brackets: [78, 82] is two
+    drops, (78, 2) one angle with its uncertainty.
     """
     if method not in SFE_METHODS:
         raise ValueError(f"unknown method {method!r}; choose one of {', '.join(SFE_METHODS)}")
     if not angles:
         raise ValueError("no contact angles given")
+    if liquids is not None and not isinstance(liquids, Mapping):
+        raise ValueError("liquids must map each name to its ProbeLiquid, e.g. {'oil': ProbeLiquid('oil', 30, 30)}")
     table = {**PROBE_LIQUIDS, **{_key(k): v for k, v in (liquids or {}).items()}}
     inputs = tuple(_liquid_angle(name, value, table) for name, value in angles.items())
     notes = _check(method, inputs)
@@ -241,9 +255,12 @@ def surface_energy(angles: Mapping[str, AngleValue], method: SfeMethod = "owrk",
     notes.extend(_bound_notes(method, values, sampled))
 
     residual = None
-    if len(inputs) > _UNKNOWNS[method]:
-        fitted = _fitted_angles(method, values, liquids_used)
-        residual = float(np.sqrt(np.mean((theta - fitted) ** 2)))
+    if len(inputs) > _UNKNOWNS[method] or _held(method, values):
+        residual = float(np.sqrt(np.mean((theta - _fitted_angles(method, values, liquids_used)) ** 2)))
+        spread = math.sqrt(sum(a.uncertainty_deg**2 for a in inputs) / len(inputs))
+        if residual > max(MISFIT_DEG, MISFIT_SDS * spread):
+            notes.append(f"no solid gives all these angles under this method: the fitted ones are {residual:.1f} deg "
+                         "off (RMS), so the values are a compromise, less certain than stated")
     return SurfaceEnergy(method, values.pop("total"), values, uncertainty, inputs, residual, tuple(notes))
 
 
@@ -271,17 +288,21 @@ def _read_drops(path: str | os.PathLike[str]) -> list[tuple[float, bool]]:
         with open(path, newline="", encoding="utf-8-sig") as fh:
             reader = csv.DictReader(fh)
             if not {"mean_deg", "error"} <= set(reader.fieldnames or ()):
-                raise ValueError(f"{path} is not a dropangle results CSV (no mean_deg and error columns)")
+                hint = "; its cells are separated by semicolons, save it with commas" if any(
+                    ";" in name for name in reader.fieldnames or ()) else ""
+                raise ValueError(f"{path} is not a dropangle results CSV (no mean_deg and error columns){hint}")
             for row in reader:
                 if (row.get("error") or "").strip():
                     continue
                 try:
                     value = float(row["mean_deg"])
                 except (TypeError, ValueError):
-                    continue
-                if math.isfinite(value):
-                    flags = {f.split(":")[-1] for f in (row.get("flags") or "").split(";") if f}
-                    drops.append((value, bool(flags - INFORMATIONAL_FLAGS)))
+                    value = math.nan
+                if not math.isfinite(value):
+                    raise ValueError(f"{path}, line {reader.line_num}: mean_deg {row['mean_deg']!r} is not a number "
+                                     "(with a decimal point)")
+                flags = {f.split(":")[-1] for f in (row.get("flags") or "").split(";") if f}
+                drops.append((value, bool(flags - INFORMATIONAL_FLAGS)))
     except UnicodeDecodeError:
         raise ValueError(f"{path} is not a UTF-8 text file; save it as CSV UTF-8") from None
     if not drops:
@@ -297,13 +318,13 @@ def _liquid_angle(name: str, value: AngleValue, table: Mapping[str, ProbeLiquid]
     liquid = table.get(_key(name))
     if liquid is None:
         raise ValueError(f"unknown liquid {name!r}; known: {', '.join(table)}; give others with their components "
-                         "(ProbeLiquid)")
+                         "(--liquid NAME=TOTAL,DISPERSIVE, or liquids= in Python)")
     drops = None
     if isinstance(value, tuple) and len(value) == 2:
         mean, unc = float(value[0]), float(value[1])
-        if not 0 <= unc < 30:
-            raise ValueError(f"uncertainty {unc:g} deg for {liquid.name} must be between 0 and 30; pass the angles "
-                             "of several drops as a list")
+        if not 0 <= unc <= MAX_ANGLE_UNCERTAINTY_DEG:
+            raise ValueError(f"uncertainty {unc:g} deg for {liquid.name} must be between 0 and "
+                             f"{MAX_ANGLE_UNCERTAINTY_DEG:g}; pass the angles of several drops as a list")
     elif isinstance(value, Real):
         mean, unc = float(value), 0.0
     elif isinstance(value, (str, bytes)):
@@ -547,15 +568,18 @@ def _fitted_angles(method: SfeMethod, values: dict[str, float], liquids: Sequenc
     return np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))
 
 
+def _held(method: SfeMethod, values: dict[str, float]) -> list[str]:
+    """The parts at their lower bound of 0."""
+    return [] if method == "neumann" else [k for k, v in values.items() if v == 0 and k not in ("total", "acid_base")]
+
+
 def _bound_notes(method: SfeMethod, values: dict[str, float], sampled: dict[str, Array]) -> list[str]:
-    """Notes on components at their bound of 0, in the result or in a fair share of the draws."""
-    notes = []
-    for k in (k for k in sampled if method != "neumann" and k not in ("total", "acid_base")):
-        share = float(np.mean(sampled[k] == 0))
-        if values[k] == 0:
-            notes.append(f"{k} held at 0, its lower bound: these angles call for a negative root, so take it as "
-                         "small, not as exactly 0")
-        elif share >= 0.05:
+    """Notes on parts at their bound of 0, in the result or in a fair share of the draws."""
+    held = _held(method, values)
+    notes = [f"{k} held at 0, its lower bound: read it as small, not as exactly 0; its uncertainty is not known"
+             for k in held]
+    for k in (k for k in sampled if method != "neumann" and k not in ("total", "acid_base", *held)):
+        if (share := float(np.mean(sampled[k] == 0))) >= 0.05:
             notes.append(f"{k} is 0 in {share:.0%} of the Monte Carlo draws")
     return notes
 

@@ -414,6 +414,40 @@ def test_cli_errors(argv, message, capsys):
     assert message in err
 
 
+@pytest.mark.parametrize("method, angles, residual", [
+    ("owrk", {"water": 120.0, "diiodomethane": 60.0}, 9.9),
+    ("wu", {"water": 120.0, "diiodomethane": 60.0}, None),
+    ("vocg", {"water": 75.0, "diiodomethane": 35.0, "formamide": 65.0}, 4.6)])
+def test_a_part_held_at_zero_says_how_far_the_fit_is_off(method, angles, residual):
+    """With a part at its bound the fit no longer matches the angles, even with as many liquids as
+    unknowns."""
+    result = surface_energy({k: (v, 1.0) for k, v in angles.items()}, method)
+    assert result.residual_deg > 2 if residual is None else result.residual_deg == pytest.approx(residual, abs=0.1)
+    assert any("so the values are a compromise" in note for note in result.notes)
+    assert any("held at 0" in note and "uncertainty is not known" in note for note in result.notes)
+
+
+def test_noise_alone_gives_no_misfit_note():
+    rng = np.random.default_rng(3)
+    names = ("water", "diiodomethane", "formamide")
+    for _ in range(40):
+        angles = {n: (owrk_angle(PROBE_LIQUIDS[n], 30.0, 8.0) + rng.normal(), 1.0) for n in names}
+        assert not any("compromise" in note for note in surface_energy(angles).notes)
+
+
+def test_two_drops_as_a_tuple_are_refused():
+    with pytest.raises(ValueError, match="pass the angles of several drops as a list"):
+        surface_energy({"water": (24.0, 26.0)}, "neumann")
+
+
+@pytest.mark.parametrize("text, message", [("mean_deg,error\n80.5,\n\"81,2\",\n", "line 3: mean_deg '81,2'"),
+                                           ("mean_deg;error\n80.5;\n", "separated by semicolons")])
+def test_csv_cells_that_are_not_numbers_are_refused(tmp_path, text, message):
+    (tmp_path / "r.csv").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        read_angles(tmp_path / "r.csv")
+
+
 def test_cli_counts_drops_with_warnings(tmp_path, capsys):
     path = tmp_path / "water.csv"
     with open(path, "w", newline="", encoding="utf-8") as fh:
