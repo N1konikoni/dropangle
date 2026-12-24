@@ -33,6 +33,10 @@ METHOD_CHOICES: tuple[MethodChoice, ...] = ("auto", *METHODS)
 known (given, or derived from the drop volume or the needle width) and fitted to the drop's shape
 otherwise; SideResult.method and Measurement.method always name the fit actually used."""
 ScaleSource = Literal["scale", "volume", "needle"]
+Roi = tuple[int, int, int, int]
+"""(x0, y0, x1, y1) in the image file's pixels; x1 and y1 exclusive."""
+BaselinePoints = tuple[tuple[float, float], tuple[float, float]]
+"""Two points (x, y) on the substrate line, in the image file's pixel coordinates."""
 
 
 class MeasurementError(ValueError):
@@ -66,14 +70,16 @@ WATER = Liquid("water (20 C)", 998.2, 0.0728)
 LIQUIDS = {
     "water": WATER,
     "diiodomethane": Liquid("diiodomethane (20 C)", 3325.0, 0.0508),
-    "formamide": Liquid("formamide (20 C)", 1133.0, 0.0582),
-    "ethylene-glycol": Liquid("ethylene glycol (20 C)", 1113.0, 0.0477),
-    "glycerol": Liquid("glycerol (20 C)", 1261.0, 0.0634),
+    "formamide": Liquid("formamide (20 C)", 1133.0, 0.0580),
+    "ethylene-glycol": Liquid("ethylene glycol (20 C)", 1113.0, 0.0480),
+    "glycerol": Liquid("glycerol (20 C)", 1261.0, 0.0640),
     "1-bromonaphthalene": Liquid("1-bromonaphthalene (20 C)", 1483.0, 0.0444),
     "hexadecane": Liquid("n-hexadecane (20 C)", 773.0, 0.0275),
 }
-"""Common test liquids with typical density (kg/m3) and surface tension (N/m) at 20 C. Use
-Liquid(name, density, surface_tension) for other liquids, temperatures or measured values."""
+"""Common test liquids with typical density (kg/m3) and surface tension (N/m) at 20 C. The surface
+tensions are the totals of the component table in dropangle.sfe (van Oss 2006), so that angles
+and surface energies use the same values. Use Liquid(name, density, surface_tension) for other
+liquids, temperatures or measured values."""
 
 
 @dataclass(frozen=True)
@@ -206,6 +212,9 @@ class Measurement:
     image_step       1, or the block size the image was averaged over before measuring (images
                      larger than imageio.WORK_MAX_PX on a side); pixel coordinates and lengths in
                      silhouette, profile and the side results are on that grid.
+    roi              the region of the file that was measured (x0, y0, x1, y1), or None for the
+                     whole image; the grid above starts at its top-left pixel.
+    drop_index       1, 2, ... from the left when measured by measure_drops, else None.
     """
 
     source: str
@@ -221,11 +230,14 @@ class Measurement:
     flags: tuple[str, ...] = ()
     scale_source: ScaleSource | None = None
     image_step: int = 1
+    roi: Roi | None = None
+    drop_index: int | None = None
 
     def to_image(self, xy: tuple[float, float]) -> tuple[float, float]:
         """A point of the measurement grid in the image file's own pixel coordinates."""
         k = self.image_step
-        return ((xy[0] + 0.5) * k - 0.5, (xy[1] + 0.5) * k - 0.5)
+        x0, y0 = (self.roi[0], self.roi[1]) if self.roi is not None else (0, 0)
+        return (x0 + (xy[0] + 0.5) * k - 0.5, y0 + (xy[1] + 0.5) * k - 0.5)
 
     @property
     def baseline(self) -> Baseline:
