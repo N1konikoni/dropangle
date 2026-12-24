@@ -12,7 +12,7 @@ authors:
   - family-names: Wang
     given-names: Zi
     alias: N1konikoni
-version: "0.3.0"
+version: "1.0.0"
 date-released: "2026-12-24"
 license: MIT
 repository-code: "https://github.com/N1konikoni/dropangle"

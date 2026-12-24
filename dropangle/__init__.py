@@ -38,7 +38,7 @@ from .types import (
     Silhouette,
 )
 
-__version__ = "0.3.0"
+__version__ = "1.0.0"
 
 __all__ = ["LIQUIDS", "METHOD_CHOICES", "METHODS", "WATER", "Baseline", "BaselinePoints", "Failure", "Grid", "Liquid",
            "Measurement", "MeasurementError", "Method", "MethodChoice", "Override", "Profile", "Roi", "Side",

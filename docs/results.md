@@ -124,7 +124,7 @@ one drop. In Excel, `=AVERAGE(...)` and `=STDEV.S(...)` over the column `mean_de
 for a reason you can name, such as a line in the wrong place, and say how many you left out.
 
 Say how the angles were made, for example: "Static contact angles of water (8 µL, n = 10) were measured with
-dropangle 0.3.0 (Young-Laplace fit) and are given as mean ± standard deviation." On photographs, dropangle
+dropangle 1.0.0 (Young-Laplace fit) and are given as mean ± standard deviation." On photographs, dropangle
 differs from other methods by [2 to 5° on average](accuracy.md#photographs), and by more in glare. Do not
 interpret smaller differences to values from another instrument.
 

@@ -46,7 +46,7 @@ def test_version(capsys):
         main(["--version"])
     assert exit_info.value.code == 0
     assert capsys.readouterr().out == f"dropangle {__version__}\n"
-    assert __version__ == "0.3.0"
+    assert __version__ == "1.0.0"
 
 
 def test_every_file_gives_the_same_version():
@@ -69,7 +69,7 @@ def test_the_package_help_names_functions_that_exist():
 
 def test_python_dash_m_runs_the_command_line():
     done = subprocess.run([sys.executable, "-m", "dropangle", "--version"], cwd=REPO, capture_output=True, text=True)
-    assert done.returncode == 0 and done.stdout == "dropangle 0.3.0\n"
+    assert done.returncode == 0 and done.stdout == "dropangle 1.0.0\n"
 
 
 @pytest.fixture

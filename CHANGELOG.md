@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.3.0
+## 1.0.0
+
+The first release on PyPI. On GitHub it was called 0.3.0 before.
 
 The names and the CSV columns that other programs build on are settled with this release: those in
 `dropangle.__all__` and `dropangle.sfe.__all__`. Angles are the same as in 0.2.1, to the last digit.
