@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import time
+import tomllib
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import replace
 
@@ -46,6 +47,14 @@ def test_version(capsys):
     assert exit_info.value.code == 0
     assert capsys.readouterr().out == f"dropangle {__version__}\n"
     assert __version__ == "0.3.0"
+
+
+def test_every_file_gives_the_same_version():
+    """PyPI takes it from pyproject.toml, Zenodo from CITATION.cff, and neither lets a release be replaced."""
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    citation = re.search(r'^version: "(.+)"$', (REPO / "CITATION.cff").read_text(encoding="utf-8"), flags=re.M)
+    changes = re.search(r"^## (.+)$", (REPO / "CHANGELOG.md").read_text(encoding="utf-8"), flags=re.M)
+    assert project["version"] == citation[1] == changes[1] == __version__
 
 
 def test_the_package_help_names_functions_that_exist():

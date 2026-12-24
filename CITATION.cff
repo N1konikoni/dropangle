@@ -2,7 +2,12 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata from this file."
 type: software
 title: dropangle
-abstract: "Contact angles of sessile drops from side-view images, in batches, with stated accuracy."
+abstract: >-
+  dropangle measures the contact angles of sessile drops from side-view photographs, one or many at a
+  time, by Young-Laplace, circle or polynomial fits. It gives an uncertainty for each angle, warnings
+  where a result may be wrong, and a picture of what was measured, and computes the surface free energy
+  of a solid from the angles of several liquids. Its accuracy is stated from tests on public datasets
+  of synthetic images with exact angles and of photographs.
 authors:
   - alias: N1konikoni
 version: "0.3.0"
@@ -15,3 +20,5 @@ keywords:
   - goniometry
   - image analysis
   - surface characterization
+  - surface free energy
+  - Young-Laplace
