@@ -72,6 +72,16 @@ _YL_PHI_END = math.radians(179.9)
 _YL_SAMPLES = 2000
 _YL_ITERATIONS = 12
 _YL_BETA_TOL = 1e-5
+_YL_CAPILLARY_TOL = 0.01
+"""The Young-Laplace iteration stops when beta and (b / capillary length)^2 agree to _YL_BETA_TOL.
+Where the outline fixes b only loosely (a poor fit, a short or flat flank), the minimum is flat
+along b and kinked by the sampled shape: b scatters with the start by a fraction of a pixel, the
+gap by 5 to 100 times _YL_BETA_TOL, and whether an iteration lands inside it is chance (on the
+public sets, 14 sides switched between measured and failed under a 0.2 % change of surface tension
+or drop volume, or 1e-6 image noise). After _YL_ITERATIONS the iterate closest to agreement is
+kept if the capillary length it implies, b / sqrt(beta), is within this fraction of the given one,
+which is not known better: surface tension tables and a scale from a nominal drop volume give it
+to a percent or worse."""
 
 _SHAPE_MIN_POINTS = 8
 _SHAPE_FIT_POINTS = 150
@@ -120,7 +130,9 @@ def fit_side(profile: Profile, side: Side, method: Method = "circle", *,
         raise MeasurementError(f"only {n} outline points on the {side} side between h = {lo:.1f} and "
                                f"{hi:.1f} px; the drop is too small or the window too narrow")
     fit = _fit(method, flank, lo, hi, inward, capillary_px, None)
-    found = fit.contact(0.0) if fit is not None else None
+    if fit is None:
+        raise MeasurementError(f"the {method} fit on the {side} side finds no drop shape")
+    found = fit.contact(0.0)
     if found is None:
         raise MeasurementError(f"the {method} fit on the {side} side does not reach the baseline")
     s, t_s, t_h = found
@@ -385,8 +397,8 @@ def _young_laplace(pts: NDArray[np.float64], inward: float, capillary_px: float,
                    start: dict[str, float] | None) -> _Fit | None:
     """Young-Laplace profile through one flank. The apex (s, h) and apex radius b are fitted for
     a fixed shape parameter beta, and beta is then updated to (b / capillary length)^2 until the
-    two agree (secant iteration). Given a start (a fit of a nearby window), beta stays at the
-    start's value and only the apex and b are refitted."""
+    two agree (secant iteration), or as far as _YL_CAPILLARY_TOL allows. Given a start (a fit of a
+    nearby window), beta stays at the start's value and only the apex and b are refitted."""
     if start is None:
         circle = _fit_circle(pts)
         if circle is None:
@@ -395,18 +407,23 @@ def _young_laplace(pts: NDArray[np.float64], inward: float, capillary_px: float,
         p = np.array([cs, ch + r, r])
         beta = (r / capillary_px) ** 2
         prev: tuple[float, float] | None = None
+        closest: tuple[float, float, NDArray[np.float64], float] | None = None
         for _ in range(_YL_ITERATIONS):
             p, rms = _fit_shape(pts, _shape(beta), p)
             gap = (p[2] / capillary_px) ** 2 - beta
             if abs(gap) <= _YL_BETA_TOL * max(beta, 1e-3):
                 break
+            if closest is None or abs(gap) < abs(closest[1]):
+                closest = (beta, gap, p, rms)
             step = gap
             if prev is not None and gap != prev[1]:
                 step = -gap * (beta - prev[0]) / (gap - prev[1])
             prev = (beta, gap)
             beta = max(beta + step, 0.0)
         else:
-            return None
+            beta, gap, p, rms = closest
+            if abs(gap) > 2.0 * _YL_CAPILLARY_TOL * max(beta, 1e-3):
+                return None
     else:
         beta = start["beta"]
         p0 = np.array([start["apex_s"], start["apex_h"], start["apex_radius"]])

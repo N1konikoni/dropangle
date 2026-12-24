@@ -199,6 +199,19 @@ def test_young_laplace_without_gravity_is_the_spherical_cap(theta_deg):
     assert r.angle_deg == pytest.approx(theta_deg, abs=0.05)
 
 
+def test_young_laplace_on_a_poor_fit_varies_smoothly_with_the_capillary_length():
+    """A baseline 10 px too low leaves 40 px of the substrate edge in the outline, which no drop
+    shape follows (rms 5 px). Such a fit fixes the apex radius only to a fraction of a pixel, so
+    the gap between beta and (b / capillary length)^2 rarely falls below the iteration's
+    tolerance: capillary lengths 0.1 % apart used to switch the side between measured and failed."""
+    right, height = young_laplace(1.0, 60)
+    edge = np.column_stack([right[0, 0] + np.arange(0.5, 40.0, 0.5), np.zeros(79)])
+    p = drop(np.vstack([edge, right]) + [0.0, 10.0], height + 10.0)
+    angles = [fit_side(p, "right", "young-laplace", capillary_px=CAPILLARY_PX * f).angle_deg
+              for f in np.linspace(0.99, 1.01, 21)]
+    assert np.all(np.abs(np.diff(angles)) < 0.02)
+
+
 @pytest.mark.parametrize("beta, theta_deg", [(0.3, 40), (1.0, 90), (1.0, 150), (2.0, 60)])
 def test_shape_gravity_finds_the_capillary_length(beta, theta_deg):
     right, height = young_laplace(beta, theta_deg)
