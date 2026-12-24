@@ -5,17 +5,21 @@ from __future__ import annotations
 
 import argparse
 import csv
+import inspect
 import math
+from collections import deque
 
 import numpy as np
 import pytest
+from conftest import IMAGES
 
-from dropangle import LIQUIDS
+from dropangle import LIQUIDS, measure, sfe, write_csv
 from dropangle.results import COLUMNS
 from dropangle.sfe import (
     MC_DRAWS,
     NEUMANN_BETA,
     PROBE_LIQUIDS,
+    Angle,
     ProbeLiquid,
     add_sfe_command,
     read_angles,
@@ -49,6 +53,16 @@ def neumann_angle(gamma_l: float, gamma_s: float) -> float:
     return math.degrees(math.acos(cos))
 
 
+def test_every_public_name_is_documented():
+    """A dataclass without a docstring gets its signature as one."""
+    assert {"Angle", "ProbeLiquid", "SurfaceEnergy", "read_angles", "surface_energy"} <= set(sfe.__all__)
+    for name in sfe.__all__:
+        public = getattr(sfe, name)
+        if inspect.isclass(public) or inspect.isfunction(public):
+            assert public.__doc__ and not public.__doc__.startswith(f"{name}("), name
+    assert all(p.__doc__ for p in vars(ProbeLiquid).values() if isinstance(p, property))
+
+
 def test_probe_liquids_match_liquids():
     assert set(PROBE_LIQUIDS) == set(LIQUIDS)
     for name, liquid in PROBE_LIQUIDS.items():
@@ -61,17 +75,38 @@ def test_probe_liquids_match_liquids():
 @pytest.mark.parametrize("dispersive, polar", [(30.0, 10.0), (18.0, 0.5), (40.0, 15.0), (25.0, 0.0)])
 @pytest.mark.parametrize("method, angle", [("owrk", owrk_angle), ("wu", wu_angle)])
 def test_owrk_and_wu_round_trip(method, angle, dispersive, polar, names):
-    angles = {n: (angle(PROBE_LIQUIDS[n], dispersive, polar), 1.0) for n in names}
+    angles = {n: Angle(angle(PROBE_LIQUIDS[n], dispersive, polar), 1.0) for n in names}
     result = surface_energy(angles, method)
     assert result.components["dispersive"] == pytest.approx(dispersive, abs=0.01)
     assert result.components["polar"] == pytest.approx(polar, abs=0.01)
     assert result.total == pytest.approx(dispersive + polar, abs=0.01)
-    assert result.residual_deg == (None if len(names) == 2 else pytest.approx(0.0, abs=1e-6))
+    assert ("polar held at 0" in " ".join(result.notes)) == (polar == 0)
+    assert result.residual_deg == (None if len(names) == 2 and polar > 0 else pytest.approx(0.0, abs=1e-5))
+
+
+@pytest.mark.parametrize("nudge", [-1e-12, 0.0, 1e-12])
+@pytest.mark.parametrize("method, angle, solid, part", [("owrk", owrk_angle, (25.0, 0.0), "polar"),
+                                                        ("wu", wu_angle, (25.0, 0.0), "polar"),
+                                                        ("vocg", vocg_angle, (38.0, 0.0, 45.0), "acid"),
+                                                        ("vocg", vocg_angle, (38.0, 2.0, 0.0), "base")])
+def test_a_part_of_zero_is_reported_alike_whatever_the_round_off(method, angle, solid, part, nudge):
+    names = ("water", "diiodomethane", "formamide")[:3 if method == "vocg" else 2]
+    angles = {n: Angle(angle(PROBE_LIQUIDS[n], *solid) + nudge * (n == "water"), 1.0) for n in names}
+    result = surface_energy(angles, method)
+    assert f"{part} held at 0" in " ".join(result.notes)
+    assert result.residual_deg == pytest.approx(0.0, abs=1e-5)
+
+
+def test_draws_at_the_bound_are_counted_whatever_the_round_off():
+    """Many draws of this Wu fit end at 1e-14 rather than at 0; both are the bound."""
+    names = ("formamide", "ethylene-glycol")
+    result = surface_energy({n: Angle(wu_angle(PROBE_LIQUIDS[n], 0.3, 20.0), 0.3) for n in names}, "wu")
+    assert "dispersive is 0 in 10% of the Monte Carlo draws" in result.notes
 
 
 @pytest.mark.parametrize("lw, acid, base", [(40.0, 0.5, 20.0), (38.0, 0.0, 45.0), (30.0, 2.0, 10.0)])
 def test_vocg_round_trip(lw, acid, base):
-    angles = {n: (vocg_angle(PROBE_LIQUIDS[n], lw, acid, base), 1.0) for n in FOUR}
+    angles = {n: Angle(vocg_angle(PROBE_LIQUIDS[n], lw, acid, base), 1.0) for n in FOUR}
     result = surface_energy(angles, "vocg")
     for key, value in (("lw", lw), ("acid", acid), ("base", base), ("acid_base", 2 * math.sqrt(acid * base))):
         assert result.components[key] == pytest.approx(value, abs=0.01)
@@ -197,7 +232,7 @@ def test_neumann_zenkiewicz_2006(angle, gamma_s):
 
 def test_drops_give_mean_and_standard_error():
     drops = [108.0, 110.0, 109.0, 111.5, 107.5]
-    result = surface_energy({"water": drops, "diiodomethane": (80.0, 0.5)}, "owrk")
+    result = surface_energy({"water": drops, "diiodomethane": Angle(80.0, 0.5)}, "owrk")
     water = result.inputs[0]
     assert water.angle_deg == pytest.approx(np.mean(drops))
     assert water.uncertainty_deg == pytest.approx(np.std(drops, ddof=1) / math.sqrt(5))
@@ -205,12 +240,57 @@ def test_drops_give_mean_and_standard_error():
     assert result.inputs[1].drops is None and result.inputs[1].uncertainty_deg == 0.5
 
 
+@pytest.mark.parametrize("drops", [[20.0, 22.0], (20.0, 22.0), np.array([20.0, 22.0]), np.array([20, 22]),
+                                   np.array([20, 22], np.float32), [np.float64(20), 22], deque([20.0, 22.0]),
+                                   range(20, 23, 2), (a for a in (20.0, 22.0))],
+                         ids=lambda drops: type(drops).__name__)
+def test_every_plain_sequence_is_the_angles_of_several_drops(drops):
+    used = surface_energy({"water": drops}, "neumann").inputs[0]
+    assert (used.angle_deg, used.uncertainty_deg, used.drops) == (21.0, pytest.approx(1.0), 2)
+
+
+@pytest.mark.parametrize("angle", [78, 78.0, np.float64(78.0), np.float32(78.0), np.int64(78), np.array(78.0)],
+                         ids=lambda angle: type(angle).__name__)
+def test_a_number_is_one_angle_without_uncertainty(angle):
+    used = surface_energy({"water": angle}, "neumann").inputs[0]
+    assert (used.angle_deg, used.uncertainty_deg, used.drops) == (78.0, 0.0, None)
+
+
+@pytest.mark.parametrize("angle", [Angle(78.0, 12.5), Angle(np.float64(78.0), np.float32(12.5))])
+def test_an_angle_carries_its_uncertainty(angle):
+    used = surface_energy({"water": angle}, "neumann").inputs[0]
+    assert (used.angle_deg, used.uncertainty_deg, used.drops) == (78.0, 12.5, None)
+
+
+@pytest.mark.parametrize("deg, uncertainty_deg, message", [
+    (180, 1, "contact angle 180 deg must be at least 0 and below 180"),
+    (-1, 1, "contact angle -1 deg must be at least 0"),
+    (math.nan, 1, "contact angle nan deg must be at least 0"),
+    (78, -1, "must be at least 0 and finite, got -1 deg"),
+    (78, math.inf, "must be at least 0 and finite, got inf deg"),
+    (78, math.nan, "must be at least 0 and finite, got nan deg"),
+    ("78", 1, "takes two numbers in degrees, the angle and its standard uncertainty, got '78' and 1"),
+    ([78, 82], 1, "takes two numbers in degrees, the angle and its standard uncertainty, got [78, 82] and 1"),
+])
+def test_angle_refuses_what_is_no_angle_with_an_uncertainty(deg, uncertainty_deg, message):
+    with pytest.raises(ValueError) as info:
+        Angle(deg, uncertainty_deg)
+    assert message in str(info.value)
+
+
+@pytest.mark.parametrize("drops, noted", [((78, 2), True), ([60, 71], True), ([60, 69], False)])
+def test_drops_that_differ_much_are_noted(drops, noted):
+    """(78, 2) is no angle with an uncertainty but two drops, and hardly meant as such."""
+    notes = " ".join(surface_energy({"water": drops}, "neumann").notes)
+    assert ("the 2 drops of water differ much" in notes) == noted
+
+
 @pytest.mark.parametrize("method, angles", [
-    ("owrk", {"water": (80.0, 1.0), "diiodomethane": (40.0, 1.5)}),
-    ("wu", {"water": (80.0, 1.0), "diiodomethane": (40.0, 1.5)}),
-    ("vocg", {n: (vocg_angle(PROBE_LIQUIDS[n], 40.0, 2.0, 20.0), 1.0) for n in ("water", "diiodomethane",
-                                                                                 "formamide")}),
-    ("neumann", {"water": (80.0, 1.0)}),
+    ("owrk", {"water": Angle(80.0, 1.0), "diiodomethane": Angle(40.0, 1.5)}),
+    ("wu", {"water": Angle(80.0, 1.0), "diiodomethane": Angle(40.0, 1.5)}),
+    ("vocg", {n: Angle(vocg_angle(PROBE_LIQUIDS[n], 40.0, 2.0, 20.0), 1.0) for n in ("water", "diiodomethane",
+                                                                                      "formamide")}),
+    ("neumann", {"water": Angle(80.0, 1.0)}),
 ])
 def test_monte_carlo_uncertainty_matches_linear_propagation(method, angles):
     """Away from the bounds the Monte Carlo uncertainty agrees with first-order propagation. Near a
@@ -218,10 +298,11 @@ def test_monte_carlo_uncertainty_matches_linear_propagation(method, angles):
     result = surface_energy(angles, method)
     step = 1e-4
     gradients = []
-    for name, (angle, unc) in angles.items():
-        up = surface_energy({**angles, name: (angle + step, unc)}, method)
-        down = surface_energy({**angles, name: (angle - step, unc)}, method)
-        gradients.append({k: (up.components[k] - down.components[k]) / (2 * step) * unc for k in up.components})
+    for name, a in angles.items():
+        up = surface_energy({**angles, name: Angle(a.deg + step, a.uncertainty_deg)}, method)
+        down = surface_energy({**angles, name: Angle(a.deg - step, a.uncertainty_deg)}, method)
+        gradients.append({k: (up.components[k] - down.components[k]) / (2 * step) * a.uncertainty_deg
+                          for k in up.components})
     for key in result.components:
         linear = math.sqrt(sum(g[key] ** 2 for g in gradients))
         assert result.uncertainty[key] == pytest.approx(linear, rel=0.05)
@@ -232,7 +313,7 @@ def test_monte_carlo_uncertainty_matches_linear_propagation(method, angles):
                                             ("neumann", {"water": 75.98})])
 def test_no_uncertainty_gives_zero_and_a_note(method, angles):
     result = surface_energy(angles, method)
-    assert all(v == 0.0 for v in result.uncertainty.values())
+    assert list(result.uncertainty.values()) == pytest.approx([0.0] * len(result.uncertainty), abs=1e-9)
     assert any("no angle uncertainties" in note for note in result.notes)
 
 
@@ -240,7 +321,7 @@ def test_negative_polar_root_is_held_at_zero():
     """A water angle above what a purely dispersive solid gives: the OWRK line has a negative slope."""
     water = owrk_angle(PROBE_LIQUIDS["water"], 20.0, 0.0) + 0.5
     diiodomethane = owrk_angle(PROBE_LIQUIDS["diiodomethane"], 20.0, 0.0)
-    result = surface_energy({"water": (water, 1.0), "diiodomethane": (diiodomethane, 1.0)}, "owrk")
+    result = surface_energy({"water": Angle(water, 1.0), "diiodomethane": Angle(diiodomethane, 1.0)}, "owrk")
     assert result.components["polar"] == 0.0
     assert any("polar held at 0" in note for note in result.notes)
     assert all(math.isfinite(v) for v in (result.total, *result.components.values(), *result.uncertainty.values()))
@@ -251,7 +332,7 @@ def test_negative_polar_root_is_held_at_zero():
 @pytest.mark.parametrize("method", ["owrk", "wu", "neumann"])
 def test_drops_that_read_the_same_count_as_one_reading_without_uncertainty(method, reading):
     """The SD of equal readings is rounding error, not a spread: it must not steer the solution."""
-    same = surface_energy({"water": [reading] * 3, "diiodomethane": (10.0, 1.0)}, method)
+    same = surface_energy({"water": [reading] * 3, "diiodomethane": Angle(10.0, 1.0)}, method)
     single = surface_energy({"water": reading, "diiodomethane": 10.0}, method)
     assert same.total == pytest.approx(single.total, abs=1e-6)
     assert same.inputs[0].uncertainty_deg == 0.0
@@ -273,7 +354,7 @@ def test_few_drops_widen_the_uncertainty_as_students_t(n, factor):
     drops = [79.0, 81.0] * (n // 2) + [80.0] * (n % 2)
     sem = float(np.std(drops, ddof=1)) / math.sqrt(n)
     from_drops = surface_energy({"water": drops}, "neumann").uncertainty["total"]
-    from_normal = surface_energy({"water": (80.0, sem)}, "neumann").uncertainty["total"]
+    from_normal = surface_energy({"water": Angle(80.0, sem)}, "neumann").uncertainty["total"]
     assert from_drops / from_normal == pytest.approx(factor, rel=0.05)
 
 
@@ -307,7 +388,7 @@ def test_angles_that_look_like_radians_are_noted():
 def test_custom_liquid():
     toluene = ProbeLiquid("toluene", 28.5, 28.5, 0.0, 0.72, "van Oss 2006")
     liquids = (PROBE_LIQUIDS["water"], PROBE_LIQUIDS["formamide"], PROBE_LIQUIDS["diiodomethane"], toluene)
-    angles = {q.name.title(): (vocg_angle(q, 25, 0.5, 30), 1) for q in liquids}
+    angles = {q.name.title(): Angle(vocg_angle(q, 25, 0.5, 30), 1) for q in liquids}
     result = surface_energy(angles, "vocg", {"toluene": toluene})
     assert result.components["lw"] == pytest.approx(25, abs=0.01)
     assert result.inputs[3].liquid is toluene
@@ -325,13 +406,57 @@ def test_custom_liquid():
     ({"water": 80, "diiodomethane": 40, "1-bromonaphthalene": 30}, "vocg", "two polar liquids"),
     ({"water": 80, "diiodomethane": 40}, "fowkes", "unknown method 'fowkes'"),
     ({}, "owrk", "no contact angles"),
-    ({"water": (80, 79), "diiodomethane": 40}, "owrk", "pass the angles of several drops as a list"),
-    ({"water": "80", "diiodomethane": 40}, "owrk", "must be a number"),
 ])
 def test_refusals(angles, method, message):
     with pytest.raises(ValueError, match=None) as info:
         surface_energy(angles, method)
     assert message in str(info.value)
+
+
+@pytest.mark.parametrize("value, message", [
+    ("80", "angle for water must be a number, an Angle(deg, uncertainty_deg) or a list of the angles of several "
+           "drops, got '80'"),
+    (np.array("80"), "angle for water must be a number"),
+    (None, "angle for water must be a number"),
+    ({80.0, 82.0}, "angle for water must be a number"),
+    ({80.0: 2.0}, "angle for water must be a number"),
+    (["80", "82"], "the angle of each drop of water must be a number, got '80'"),
+    ([80.0, None], "the angle of each drop of water must be a number, got None"),
+    ([[80.0, 82.0], [81.0, 83.0]], "the angle of each drop of water must be a number, got [80.0, 82.0]"),
+    (np.full((40, 40), 80.0), "the angle of each drop of water must be a number, got [80.0, 80.0,"),
+    ([np.full((40, 40), 80.0)], "the angle of each drop of water must be a number, got array("),
+    ([Angle(80.0, 1.0)], "the angle of each drop of water must be a number, got Angle("),
+    ([], "no angles for water"),
+    ((), "no angles for water"),
+    (np.array([]), "no angles for water"),
+    (math.nan, "contact angle nan deg for water"),
+    ([80.0, math.nan], "contact angle nan deg for water"),
+    (np.ma.array([80.0, 20.0], mask=[False, True]), "the angle of each drop of water must be a number, got None"),
+    ((80.0, 190.0), "contact angle 190 deg for water must be at least 0 and below 180"),
+])
+def test_values_that_are_no_angles_are_refused_in_one_line_that_names_the_liquid(value, message):
+    with pytest.raises(ValueError) as info:
+        surface_energy({"water": value}, "neumann")
+    assert message in str(info.value) and "\n" not in str(info.value)
+
+
+@pytest.mark.parametrize("liquids, message", [
+    ({"oil": (30, 30)}, "liquids must map each name to its ProbeLiquid"),
+    ({"oil": LIQUIDS["hexadecane"]}, "liquids must map each name to its ProbeLiquid"),
+    ([ProbeLiquid("oil", 30, 30)], "liquids must map each name to its ProbeLiquid"),
+    ({"Oil": ProbeLiquid("oil", 30, 30), "oil": ProbeLiquid("oil", 31, 31)}, "gives a liquid twice: Oil, oil"),
+])
+def test_liquids_that_cannot_be_used_as_given_are_refused(liquids, message):
+    with pytest.raises(ValueError) as info:
+        surface_energy({"water": 80, "oil": 20}, "owrk", liquids)
+    assert message in str(info.value)
+
+
+@pytest.mark.parametrize("method", ["owrk", "wu"])
+@pytest.mark.parametrize("dispersive", [None, 0.0])
+def test_a_liquid_without_a_dispersive_part_is_refused(method, dispersive):
+    with pytest.raises(ValueError, match=r"needs the dispersive part \(above 0\) of ion"):
+        surface_energy({"diiodomethane": 40, "ion": 60}, method, {"ion": ProbeLiquid("ion", 50, dispersive)})
 
 
 def test_inconsistent_custom_liquid_is_refused():
@@ -342,21 +467,24 @@ def test_inconsistent_custom_liquid_is_refused():
 
 
 def test_ill_conditioned_vocg_is_noted():
-    angles = {n: (vocg_angle(PROBE_LIQUIDS[n], 40, 0.5, 20), 1.0) for n in ("diiodomethane", "formamide", "glycerol")}
+    angles = {n: Angle(vocg_angle(PROBE_LIQUIDS[n], 40, 0.5, 20), 1.0)
+              for n in ("diiodomethane", "formamide", "glycerol")}
     result = surface_energy(angles, "vocg")
     assert any("ill-conditioned" in note for note in result.notes)
 
 
-def results_csv(path, angles, failed=1):
+def results_csv(path, angles, failed=1, liquids=("",)):
+    """One row per angle, with the liquids in turn, and the failed rows."""
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, COLUMNS)
         w.writeheader()
         for i, angle in enumerate(angles):
             w.writerow({c: "nan" for c in COLUMNS} | {"source": f"d{i}.png", "mean_deg": f"{angle:.6f}", "error": "",
-                                                      "method": "auto", "flags": "", "scale_source": ""})
+                                                      "method": "young-laplace", "flags": "", "scale_source": "",
+                                                      "liquid": liquids[i % len(liquids)]})
         for i in range(failed):
             w.writerow({c: "nan" for c in COLUMNS} | {"source": f"f{i}.png", "error": "no drop found", "method": "",
-                                                      "flags": "", "scale_source": ""})
+                                                      "flags": "", "scale_source": "", "liquid": ""})
 
 
 def test_read_angles(tmp_path):
@@ -369,6 +497,66 @@ def test_read_angles(tmp_path):
     results_csv(tmp_path / "failed.csv", [], failed=2)
     with pytest.raises(ValueError, match="no measured rows"):
         read_angles(tmp_path / "failed.csv")
+
+
+DROPS = [40.0, 42.0, 41.0]
+
+
+@pytest.mark.parametrize("liquid, measured_as", [
+    ("diiodomethane", ("diiodomethane",)), ("diiodomethane", ("",)), ("Ethylene glycol", ("ethylene-glycol",)),
+    ("ethylene-glycol", ("Ethylene_Glycol", "")), ("Brine", ("brine",))])
+def test_drops_measured_as_the_same_liquid_are_read(tmp_path, recwarn, liquid, measured_as):
+    results_csv(tmp_path / "r.csv", DROPS, liquids=measured_as)
+    assert read_angles(tmp_path / "r.csv", liquid) == DROPS
+    assert not recwarn.list
+
+
+@pytest.mark.parametrize("measured_as, other", [(("water",), "water"), (("diiodomethane", "", "water"), "water"),
+                                                (("Formamide", "brine"), "Formamide")])
+def test_drops_measured_as_another_probe_liquid_are_refused(tmp_path, capsys, measured_as, other):
+    path = tmp_path / "r.csv"
+    results_csv(path, DROPS, liquids=measured_as)
+    message = (f"{path} holds drops measured with the properties of {other}, not of diiodomethane, which can "
+               "shift their angles by several degrees; measure them again with dropangle measure --liquid "
+               "diiodomethane, or give the right file")
+    with pytest.raises(ValueError) as info:
+        read_angles(path, "Diiodomethane")
+    assert str(info.value) == message
+    assert sfe_main(["water=80", f"diiodomethane={path}"]) == 2
+    captured = capsys.readouterr()
+    assert captured.err == f"dropangle: error: {message}\n" and not captured.out
+    assert read_angles(path) == DROPS
+
+
+@pytest.mark.parametrize("liquid, measured_as", [
+    ("diiodomethane", "liquid (3310 kg/m3, 50 mN/m)"), ("diiodomethane", "CH2I2"), ("brine", "water"),
+    ("brine", "liquid (1190 kg/m3, 81 mN/m)")])
+def test_a_name_that_may_mean_the_same_liquid_gives_a_note(tmp_path, capsys, liquid, measured_as):
+    path = tmp_path / "r.csv"
+    results_csv(path, DROPS, liquids=(measured_as,))
+    note = (f"the drops of {liquid} in r.csv were measured with the properties of {measured_as}; if those are not the "
+            f"properties of {liquid}, measure the drops again with the right ones")
+    with pytest.warns(UserWarning) as caught:
+        assert read_angles(path, liquid) == DROPS
+    assert [str(w.message) for w in caught] == [note] and caught[0].filename == __file__
+    assert sfe_main(["--liquid", "brine=81,24", "--method", "neumann", f"{liquid}={path}"]) == 0
+    assert f"\nnote: {note}\n" in capsys.readouterr().out
+
+
+def test_a_csv_without_a_liquid_column_is_not_checked(tmp_path, recwarn, capsys):
+    path = tmp_path / "old.csv"
+    path.write_text("source,mean_deg,flags,error\na.png,40.5,,\n", encoding="utf-8")
+    assert read_angles(path, "diiodomethane") == [40.5]
+    assert sfe_main(["--method", "neumann", f"diiodomethane={path}"]) == 0
+    assert "properties" not in capsys.readouterr().out and not recwarn.list
+
+
+def test_the_liquid_of_a_measured_drop_is_checked(tmp_path):
+    image = next(IMAGES.glob("cfrp-*.png"))
+    write_csv([measure(image, liquid="diiodomethane")], tmp_path / "r.csv")
+    assert len(read_angles(tmp_path / "r.csv", "diiodomethane")) == 1
+    with pytest.raises(ValueError, match="with the properties of diiodomethane, not of water"):
+        read_angles(tmp_path / "r.csv", "water")
 
 
 def sfe_main(argv: list[str]) -> int:
@@ -406,6 +594,8 @@ def test_cli_methods_and_custom_liquid(capsys):
     (["water", "diiodomethane=40"], "expected LIQUID=VALUE"),
     (["--liquid", "oil=40", "water=80", "oil=40"], "--liquid takes"),
     (["water=80", "water=81"], "given twice"),
+    (["water=180+-1", "diiodomethane=40"], "contact angle 180 deg for water must be at least 0 and below 180"),
+    (["water=80", "diiodomethane=-4"], "contact angle -4 deg for diiodomethane must be at least 0"),
 ])
 def test_cli_errors(argv, message, capsys):
     assert sfe_main(argv) == 2
@@ -421,7 +611,7 @@ def test_cli_errors(argv, message, capsys):
 def test_a_part_held_at_zero_says_how_far_the_fit_is_off(method, angles, residual):
     """With a part at its bound the fit no longer matches the angles, even with as many liquids as
     unknowns."""
-    result = surface_energy({k: (v, 1.0) for k, v in angles.items()}, method)
+    result = surface_energy({k: Angle(v, 1.0) for k, v in angles.items()}, method)
     assert result.residual_deg > 2 if residual is None else result.residual_deg == pytest.approx(residual, abs=0.1)
     assert any("so the values are a compromise" in note for note in result.notes)
     assert any("held at 0" in note and "uncertainty is not known" in note for note in result.notes)
@@ -431,13 +621,8 @@ def test_noise_alone_gives_no_misfit_note():
     rng = np.random.default_rng(3)
     names = ("water", "diiodomethane", "formamide")
     for _ in range(40):
-        angles = {n: (owrk_angle(PROBE_LIQUIDS[n], 30.0, 8.0) + rng.normal(), 1.0) for n in names}
+        angles = {n: Angle(owrk_angle(PROBE_LIQUIDS[n], 30.0, 8.0) + rng.normal(), 1.0) for n in names}
         assert not any("compromise" in note for note in surface_energy(angles).notes)
-
-
-def test_two_drops_as_a_tuple_are_refused():
-    with pytest.raises(ValueError, match="pass the angles of several drops as a list"):
-        surface_energy({"water": (24.0, 26.0)}, "neumann")
 
 
 @pytest.mark.parametrize("text, message", [("mean_deg,error\n80.5,\n\"81,2\",\n", "line 3: mean_deg '81,2'"),
@@ -467,3 +652,17 @@ def test_cli_refuses_a_liquid_defined_twice_and_other_encodings(tmp_path, capsys
     assert "water.csv is not a UTF-8 text file" in capsys.readouterr().err
     assert sfe_main(["--liquid", "oil=30,30", "--liquid", "oil=31,31", "oil=20", "water=80"]) == 2
     assert "gives a liquid twice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value, noted", [((9, 1), True), ((78, 2), True), ((78.0, 82.0), False), ([9, 1], False),
+                                          ((9, 1, 8), False)])
+def test_a_tuple_that_was_an_angle_with_its_uncertainty_is_noted(value, noted):
+    notes = " ".join(surface_energy({"water": value}, "neumann").notes)
+    assert (f"was read as the angles of two drops; an angle with its uncertainty is Angle({value[0]:g}, {value[1]:g})"
+            in notes) is noted
+
+
+def test_a_large_uncertainty_is_noted():
+    large = surface_energy({"water": Angle(78, 82)}, "neumann")
+    assert "the uncertainty of water, 82 deg, is large; check it" in large.notes
+    assert surface_energy({"water": Angle(78, 2)}, "neumann").notes == ()

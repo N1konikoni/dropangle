@@ -4,17 +4,33 @@ from __future__ import annotations
 
 import csv
 import math
+import os
+import subprocess
+import sys
 from dataclasses import replace
 
 import numpy as np
 import pytest
 from conftest import IMAGES, reference
+from PIL import Image
 
 import dropangle.api as api
 from dropangle.api import Failure, expand_paths, measure, measure_many
 from dropangle.fitting import ShapeGravity
-from dropangle.results import COLUMNS, INFORMATIONAL_FLAGS, TEXT_COLUMNS, all_flags, row, warnings, write_csv
-from dropangle.types import WATER, Baseline, Liquid, Measurement, MeasurementError, Profile, SideResult, Silhouette
+from dropangle.results import COLUMNS, TEXT_COLUMNS, row, write_csv
+from dropangle.types import (
+    INFORMATIONAL_FLAGS,
+    LIQUIDS,
+    WATER,
+    Baseline,
+    Grid,
+    Liquid,
+    Measurement,
+    MeasurementError,
+    Profile,
+    SideResult,
+    Silhouette,
+)
 
 
 def cap_measurement(theta_deg: float = 70.0, radius: float = 150.0, *, shape: tuple[int, int] = (400, 600),
@@ -52,7 +68,7 @@ def test_row_has_every_column_in_order_with_fixed_decimals():
                 scale_source="volume")
     r = row(m)
     assert tuple(r) == COLUMNS
-    assert COLUMNS[:4] == ("source", "method", "scale_px_per_mm", "scale_source")
+    assert COLUMNS[:5] == ("source", "method", "liquid", "scale_px_per_mm", "scale_source")
     assert r["source"] == "cap.png" and r["method"] == "circle"
     assert r["scale_px_per_mm"] == "100.000000" and r["scale_source"] == "volume"
     assert r["left_deg"] == r["right_deg"] == r["mean_deg"] == "70.000000"
@@ -95,13 +111,38 @@ def test_write_csv_reads_back(tmp_path):
     assert rows[1]["error"] == "drop touches the image border"
 
 
+def test_write_csv_marks_a_file_that_excel_would_misread(tmp_path):
+    m, _ = cap_measurement()
+    write_csv([m], tmp_path / "plain.csv")
+    assert (tmp_path / "plain.csv").read_bytes().startswith(b"source,")
+
+    def interrupted():
+        yield replace(m, source="水滴.png")
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        write_csv(interrupted(), tmp_path / "chinese.csv")
+    assert (tmp_path / "chinese.csv").read_bytes().startswith(b"\xef\xbb\xbfsource,")
+    with open(tmp_path / "chinese.csv", newline="", encoding="utf-8-sig") as fh:
+        assert [r["source"] for r in csv.DictReader(fh)] == ["水滴.png"]
+    with pytest.raises(IsADirectoryError if os.name != "nt" else PermissionError):
+        write_csv([m], tmp_path)
+
+
+def test_the_package_gives_the_surface_energy_module():
+    import dropangle
+
+    assert dropangle.sfe.surface_energy({"water": 78.2}, "neumann").total > 0
+
+
 @pytest.fixture
 def stub_pipeline(monkeypatch):
     """Replace the image stages with the cap. Each side's angle, or the message it fails with,
     and the baseline quality come from the returned dict."""
     m, gray = cap_measurement()
-    setup = {"left": 70.0, "right": 72.0, "residual_px": 0.2, "side_gap_px": 0.3, "sizes": [], "fits": [],
-             "silhouette": m.silhouette, "gravity": ShapeGravity(777.0, {"left": 1.0, "right": 3.0}), "shapes": []}
+    setup = {"left": 70.0, "right": 72.0, "residual_px": 0.2, "side_gap_px": 0.3, "baseline_flags": (),
+             "sizes": [], "fits": [], "shapes": [], "silhouette": m.silhouette,
+             "gravity": ShapeGravity(777.0, {"left": 1.0, "right": 3.0})}
 
     def fit_side(profile, side, method="circle", **kw):
         setup["fits"].append((method, kw.get("capillary_px")))
@@ -126,7 +167,8 @@ def stub_pipeline(monkeypatch):
     monkeypatch.setattr(api, "as_gray", lambda image: gray)
     monkeypatch.setattr(api, "find_silhouette", lambda g, **kw: setup["silhouette"])
     monkeypatch.setattr(api, "fit_baseline", lambda g, s, **kw: Baseline(
-        baseline.origin, baseline.direction, setup["residual_px"], setup["side_gap_px"]))
+        baseline.origin, baseline.direction, setup["residual_px"], setup["side_gap_px"],
+        flags=setup["baseline_flags"]))
     monkeypatch.setattr(api, "make_profile", lambda s, b: replace(m.profile, baseline=b))
     monkeypatch.setattr(api, "fit_side", fit_side)
     monkeypatch.setattr(api, "drop_size", drop_size)
@@ -215,13 +257,13 @@ def test_scale_or_explicit_method_fits_no_gravity_to_the_shape(stub_pipeline):
     assert stub_pipeline["shapes"] == []
 
 
-def test_silhouette_flags_say_how_the_baseline_was_placed(stub_pipeline):
+def test_the_flags_of_the_baseline_and_the_silhouette_are_passed_on(stub_pipeline):
     stub_pipeline["silhouette"] = replace(stub_pipeline["silhouette"], flags=("outline_gap",))
     assert measure("drop.png", method="circle").flags == ("outline_gap",)
     stub_pipeline.update(residual_px=float("nan"), side_gap_px=float("nan"))
     assert measure("drop.png", method="circle").flags == ("outline_gap", "baseline_one_side")
-    stub_pipeline["silhouette"] = replace(stub_pipeline["silhouette"], flags=("baseline_from_gap_tips",))
-    assert measure("drop.png").flags == ("gravity_unknown", "baseline_from_gap_tips")
+    stub_pipeline["baseline_flags"] = ("baseline_from_gap_tips",)
+    assert measure("drop.png").flags == ("gravity_unknown", "baseline_from_gap_tips", "outline_gap")
     stub_pipeline["silhouette"] = replace(stub_pipeline["silhouette"], flags=())
     given = measure("drop.png", baseline=((100, 300), (500, 300)))
     assert given.flags == ("gravity_unknown", "baseline_given")
@@ -233,7 +275,108 @@ def test_warnings_leave_out_the_informational_flags():
                            flags=("gravity_unknown", "baseline_given", "near_border"))
     assert INFORMATIONAL_FLAGS == {"gravity_unknown", "foot_not_found", "baseline_from_gap_tips",
                                    "baseline_from_mirror_plane", "soft_substrate_edge", "baseline_given"}
-    assert warnings(m) == ("near_border", "left:gravity_bias", "right:gravity_bias")
+    assert m.warnings == ("near_border", "left:gravity_bias", "right:gravity_bias")
+
+
+def test_a_liquid_is_given_by_name_or_as_a_record(stub_pipeline):
+    for liquid in ("diiodomethane", LIQUIDS["diiodomethane"]):
+        m = measure("drop.png", liquid=liquid)
+        assert m.liquid == LIQUIDS["diiodomethane"] and row(m)["liquid"] == "diiodomethane"
+    assert stub_pipeline["shapes"][-1] == pytest.approx(LIQUIDS["diiodomethane"].capillary_length_m * 1e3)
+    assert row(measure("drop.png", liquid=Liquid("brine", 1190.0, 0.081)))["liquid"] == "brine"
+    circle = measure("drop.png", method="circle", liquid="diiodomethane")
+    assert circle.liquid is None and row(circle)["liquid"] == "", "the circle takes no liquid properties"
+
+
+@pytest.mark.parametrize("liquid, message", [("mercury", "unknown liquid 'mercury'; choose one of 1-bromo"),
+                                             (0.0728, "must be a Liquid or a name in LIQUIDS, not float")])
+def test_a_bad_liquid_is_refused_before_any_image_is_read(liquid, message):
+    with pytest.raises(ValueError, match=message):
+        measure("nowhere.png", liquid=liquid)
+    with pytest.raises(ValueError, match=message):
+        measure_many("nowhere.png", liquid=liquid)
+
+
+def test_a_grid_and_its_file_agree():
+    grid = Grid(100, 40, 3)
+    assert grid.to_file((0, 0)).tolist() == [101.0, 41.0], "the middle of the first block"
+    points = np.array([[2.0, 5.5], [10.25, 0.0]])
+    np.testing.assert_allclose(grid.from_file(grid.to_file(points)), points, atol=1e-12)
+
+
+def test_records_that_hold_arrays_compare_by_identity():
+    m, _ = cap_measurement()
+    assert m == m and m != replace(m) and len({m, m.silhouette, m.profile, m.baseline}) == 4
+
+
+def test_workers_give_the_same_results_in_the_same_order(tmp_path):
+    files = [IMAGES / "al-8ul-2.png", tmp_path / "broken.png", IMAGES / "cfrp-8ul-5.png"]
+    files[1].write_bytes(b"not an image")
+    one, two = ([row(r) for r in measure_many(files, method="circle", workers=n)] for n in (1, 2))
+    assert one == two and [r["source"] for r in two] == [f.name for f in files] and two[1]["error"]
+
+
+def test_a_batch_with_workers_can_be_left_early():
+    results = measure_many([IMAGES / "al-8ul-2.png"] * 4, method="circle", workers=2)
+    assert isinstance(next(results), Measurement)
+    results.close()
+
+
+def test_workers_measure_only_a_few_images_ahead(tmp_path, monkeypatch):
+    """A batch left early, or a program that ends while it holds one, measures no more than it began: here the
+    images handed out are counted while only the first result is taken."""
+    handed_out = []
+    submit = api.ProcessPoolExecutor.submit
+    monkeypatch.setattr(api.ProcessPoolExecutor, "submit",
+                        lambda pool, job: handed_out.append(job) or submit(pool, job))
+    results = measure_many([tmp_path / f"{i}.png" for i in range(40)], workers=2)
+    assert isinstance(next(results), Failure) and len(handed_out) <= 2 * api.WORKER_LEAD + 1
+    assert len(list(results)) == 39 and len(handed_out) == 40
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs SIGKILL")
+def test_workers_end_with_a_killed_program():
+    """They kept their memory and the program's output open for good."""
+    script = (f"import dropangle, sys\nif __name__ == '__main__':\n"
+              f"    results = dropangle.measure_many([{str(IMAGES / 'al-8ul-2.png')!r}] * 50, workers=2)\n"
+              f"    print(next(results).source, flush=True)\n    sys.stdin.read()\n")
+    run = subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                           cwd=IMAGES.parent.parent)
+    assert run.stdout.readline().endswith("al-8ul-2.png\n")
+    run.kill()
+    run.communicate(timeout=30)  # returns only once every process that holds the output has ended
+
+
+def test_workers_in_an_unprotected_script_end_with_what_to_do(tmp_path):
+    script = tmp_path / "script.py"
+    image = str(IMAGES / "al-8ul-2.png")
+    script.write_text(f"import dropangle\nlist(dropangle.measure_many([{image!r}] * 2, workers=2))\n")
+    done = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "PYTHONPATH": str(IMAGES.parent.parent)})
+    assert done.returncode == 1 and "BrokenProcessPool: a worker process" in done.stderr.splitlines()[-1]
+    assert 'if __name__ == "__main__":' in done.stderr.splitlines()[-1]
+
+
+@pytest.mark.parametrize("workers", [0, -1, 1.5, None])
+def test_bad_workers_are_refused(workers):
+    with pytest.raises(ValueError, match="workers must be a whole number of 1 or more"):
+        measure_many(IMAGES / "al-8ul-2.png", workers=workers)
+
+
+@pytest.mark.parametrize("options, impossible", [
+    ({"scale_px_per_mm": 133.0}, False), ({"scale_px_per_mm": 13.0}, True),
+    ({"volume_ul": 8.0}, False), ({"volume_ul": 8000.0}, True), ({}, False)])
+def test_a_drop_taller_than_any_drop_can_stand_is_flagged(options, impossible):
+    m = measure(IMAGES / "al-8ul-2.png", method="circle", **options)
+    assert ("size_impossible" in m.warnings) is impossible
+
+
+def test_the_tallest_sessile_drop():
+    """No shape factor and angle give a drop taller than 2.11 capillary lengths."""
+    from dropangle.younglaplace import profile as shape
+
+    heights = [shape(beta, math.pi - 1e-4, 2000)[:, 1].max() * math.sqrt(beta) for beta in np.geomspace(1e-2, 1e8, 41)]
+    assert 2.10 < max(heights) < 2.11 < api.TALLEST_DROP
 
 
 def test_needle_width_gives_the_scale(stub_pipeline):
@@ -305,6 +448,16 @@ def test_expand_paths(tmp_path):
     assert [p.name for p in expand_paths([str(tmp_path / "notes.txt"), tmp_path / "sub"])] == ["notes.txt", "d.png"]
 
 
+def test_expand_paths_leaves_out_overlays_in_a_folder_but_not_a_file_named(tmp_path):
+    from dropangle.overlay import save
+
+    m, gray = cap_measurement()
+    Image.fromarray((gray * 255).astype(np.uint8)).save(tmp_path / "a_overlay.png")
+    save(m, gray, tmp_path / "b.png")
+    assert [p.name for p in expand_paths(tmp_path)] == ["a_overlay.png"]
+    assert expand_paths(tmp_path / "b.png") == [tmp_path / "b.png"]
+
+
 def test_measure_many_turns_errors_into_failures_and_keeps_going(tmp_path, monkeypatch):
     m, _ = cap_measurement()
 
@@ -329,7 +482,7 @@ def test_measure_many_turns_errors_into_failures_and_keeps_going(tmp_path, monke
 def test_all_flags_orders_measurement_flags_first():
     m, _ = cap_measurement(flags=("asymmetric",))
     m = replace(m, right=replace(m.right, flags=("near_border",)))
-    assert all_flags(m) == ("asymmetric", "right:near_border")
+    assert m.all_flags == ("asymmetric", "right:near_border")
 
 
 E2E = ["al-4ul-2.png", "cfrp-8ul-5.png", "cfrp-12ul-2.png"]
@@ -367,7 +520,7 @@ def test_a_large_image_is_measured_on_blocks_and_reported_in_its_own_pixels():
     assert big.right.angle_deg == pytest.approx(small.right.angle_deg, abs=0.05)
     assert big.scale_px_per_mm == pytest.approx(3 * small.scale_px_per_mm, rel=1e-3)
     assert big.volume_ul == pytest.approx(8.0) and big.base_width_mm == pytest.approx(small.base_width_mm, rel=1e-3)
-    x, y = big.to_image(big.left.contact_xy)
+    x, y = big.left.contact_xy
     assert x == pytest.approx(3 * small.left.contact_xy[0] + 1, abs=1.0)
     assert y == pytest.approx(3 * small.left.contact_xy[1] + 1, abs=1.0)
     cells = row(big)
@@ -388,11 +541,11 @@ def test_a_large_image_falls_back_to_full_size(monkeypatch):
     real = api._measure
     calls = []
 
-    def reduced_fails(gray, step, *args):
+    def reduced_fails(view, step, *args):
         calls.append(step)
         if step > 1:
             raise MeasurementError("reduced grid failed")
-        return real(gray, step, *args)
+        return real(view, step, *args)
 
     monkeypatch.setattr(api, "_measure", reduced_fails)
     from conftest import IMAGES
@@ -401,7 +554,7 @@ def test_a_large_image_falls_back_to_full_size(monkeypatch):
 
     big = np.kron(read_gray(IMAGES / "al-8ul-2.png"), np.ones((2, 2)))
     assert measure(big, method="circle").image_step == 1 and calls == [2, 1]
-    monkeypatch.setattr(api, "_measure", lambda gray, step, *args: (_ for _ in ()).throw(MeasurementError(f"s{step}")))
+    monkeypatch.setattr(api, "_measure", lambda view, step, *args: (_ for _ in ()).throw(MeasurementError(f"s{step}")))
     with pytest.raises(MeasurementError, match="^s2$"):
         measure(big)
 
@@ -465,8 +618,7 @@ def test_a_region_around_the_drop_reads_like_the_whole_image(name):
     for side in ("left", "right"):
         a, b = getattr(whole, side), getattr(part, side)
         assert b.angle_deg == pytest.approx(a.angle_deg, abs=0.05)
-        assert np.hypot(*np.subtract(part.to_image(b.contact_xy), whole.to_image(a.contact_xy))) <= 0.1
-        assert b.contact_xy[0] == pytest.approx(a.contact_xy[0] - roi[0], abs=0.1)
+        assert np.hypot(*np.subtract(b.contact_xy, a.contact_xy)) <= 0.1
     cells, whole_cells = row(part), row(whole)
     assert float(cells["left_contact_x"]) == pytest.approx(float(whole_cells["left_contact_x"]), abs=0.1)
     assert float(cells["right_contact_y"]) == pytest.approx(float(whole_cells["right_contact_y"]), abs=0.1)
@@ -497,21 +649,21 @@ def test_a_large_region_is_measured_on_blocks_and_retried_at_full_size(monkeypat
     for side in ("left", "right"):
         a, b = getattr(small, side), getattr(part, side)
         assert b.angle_deg == pytest.approx(a.angle_deg, abs=0.3)
-        assert np.hypot(*np.subtract(part.to_image(b.contact_xy), 3 * np.add(a.contact_xy, 1 / 3))) <= 3.0
+        assert np.hypot(*np.subtract(b.contact_xy, 3 * np.add(a.contact_xy, 1 / 3))) <= 3.0
     real = api._measure
     steps = []
 
-    def reduced_fails(gray, step, *args):
-        steps.append((step, gray.shape))
+    def reduced_fails(view, step, *args):
+        steps.append((step, view.gray.shape))
         if step > 1:
             raise MeasurementError("reduced grid failed")
-        return real(gray, step, *args)
+        return real(view, step, *args)
 
     monkeypatch.setattr(api, "_measure", reduced_fails)
     full = measure(big, method="circle", roi=roi)
     assert full.image_step == 1 and full.roi == roi
     assert steps == [(2, ((roi[3] - roi[1]) // 2, (roi[2] - roi[0]) // 2)), (1, (roi[3] - roi[1], roi[2] - roi[0]))]
-    assert np.hypot(*np.subtract(full.to_image(full.left.contact_xy), part.to_image(part.left.contact_xy))) <= 10.0
+    assert np.hypot(*np.subtract(full.left.contact_xy, part.left.contact_xy)) <= 10.0
 
 
 @pytest.mark.parametrize("roi, message", [
@@ -550,7 +702,7 @@ def test_the_fitted_baseline_given_back_reproduces_the_angles(name):
         assert getattr(given, side).angle_deg == pytest.approx(getattr(fitted, side).angle_deg, abs=0.05)
     cells = row(given)
     assert cells["baseline_residual_px"] == "nan" and "baseline_given" in cells["flags"]
-    assert "baseline_given" not in warnings(given)
+    assert "baseline_given" not in given.warnings
 
 
 @pytest.mark.parametrize("name", GIVEN_IMAGES)
@@ -585,7 +737,7 @@ def test_points_close_together_or_beside_the_drop_widen_the_baseline_height(poin
     cap = render_cap(90, half_base=150.0, shape=(480, 1000), contact=(500.0, 330.0), supersample=2)
     m = measure(cap.image, method="circle", baseline=tuple((500.0 + x, 330.0) for x in points))
     assert m.baseline.height_sd_px == pytest.approx(height_sd, rel=0.05)
-    assert ("left:uncertain" in warnings(m)) == (height_sd > 10.0)
+    assert ("left:uncertain" in m.warnings) == (height_sd > 10.0)
     assert m.left.angle_deg == pytest.approx(90.0, abs=0.5)
 
 
@@ -595,7 +747,7 @@ def test_a_baseline_from_two_points_12_px_apart_covers_a_click_1_px_off():
     given = measure(path, method="circle", baseline=((255, 646.2), (267, 645.2)))
     for a, b in ((given.left, fitted.left), (given.right, fitted.right)):
         assert a.uncertainty_deg > abs(a.angle_deg - b.angle_deg) > 2.0
-    assert {"left:uncertain", "right:uncertain"} <= set(warnings(given))
+    assert {"left:uncertain", "right:uncertain"} <= set(given.warnings)
 
 
 @pytest.mark.parametrize("name", GIVEN_IMAGES)
@@ -604,7 +756,7 @@ def test_a_baseline_well_above_the_substrate_edge_is_flagged(name, dh, flagged):
     """Below the edge the outline ends above the line, which the uncertainty accounts for."""
     fitted = measure(IMAGES / name, method="circle")
     given = measure(IMAGES / name, method="circle", baseline=_points(fitted.baseline, dh))
-    assert ("baseline_off_edge" in warnings(given)) is flagged
+    assert ("baseline_off_edge" in given.warnings) is flagged
 
 
 def test_a_baseline_is_not_off_an_edge_that_cannot_be_found():
@@ -658,7 +810,7 @@ def test_a_given_baseline_in_a_region_is_mapped_into_it():
     m = measure(IMAGES / "cfrp-8ul-5.png", method="circle", roi=roi, baseline=_points(fitted.baseline))
     assert m.roi == roi and "baseline_given" in m.flags
     assert m.baseline.tilt_deg == pytest.approx(fitted.baseline.tilt_deg, abs=1e-9)
-    origin = m.to_image(tuple(m.baseline.origin))
+    origin = m.grid.to_file(m.baseline.origin)
     assert fitted.baseline.to_local(np.array([origin]))[0, 1] == pytest.approx(0.0, abs=1e-9)
     for side in ("left", "right"):
         assert getattr(m, side).angle_deg == pytest.approx(getattr(fitted, side).angle_deg, abs=0.05)

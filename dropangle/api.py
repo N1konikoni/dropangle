@@ -4,36 +4,38 @@ from __future__ import annotations
 
 import math
 import os
-from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+import signal
+import sys
+import threading
+from collections import Counter, deque
+from collections.abc import Generator, Iterable, Mapping
+from concurrent.futures import ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, replace
+from itertools import islice
+from multiprocessing import get_context, parent_process
+from numbers import Integral
 from pathlib import Path
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from .baseline import BASELINE_CLEAR, BASELINE_SPAN, HEIGHT_SD, SOFT_EDGE_ROWS, fit_baseline
+from .drops import Drop, find_drops
 from .fitting import fit_side, shape_gravity
 from .geometry import drop_size, scale_from_volume
-from .imageio import MIN_SIZE_PX, SUPPORTED_SUFFIXES, as_gray, downsample, image_step, read_gray
+from .imageio import MIN_SIZE_PX, as_gray, downsample, image_step, read_folder, read_gray
 from .overrides import Override, check_baseline, check_roi, match_overrides, read_overrides
-from .silhouette import (
-    BASELINE_CLEAR,
-    BASELINE_SPAN,
-    HEIGHT_SD,
-    SOFT_EDGE_ROWS,
-    Drop,
-    Surroundings,
-    find_drops,
-    find_silhouette,
-    fit_baseline,
-    make_profile,
-    surroundings,
-)
+from .profile import make_profile
+from .scene import Surroundings, View
+from .silhouette import find_silhouette
 from .types import (
+    LIQUIDS,
     METHOD_CHOICES,
     WATER,
     Baseline,
     BaselinePoints,
+    Grid,
     Liquid,
     Measurement,
     MeasurementError,
@@ -47,9 +49,6 @@ from .types import (
 )
 
 PathLike = str | os.PathLike[str]
-
-API_METHODS = METHOD_CHOICES
-"""Alias of METHOD_CHOICES for benchmark/public/run.py."""
 
 ASYMMETRY_DEG = 10.0
 """Left and right angles further apart than this flag the measurement "asymmetric"."""
@@ -74,6 +73,10 @@ LARGE_FOOT_FRACTION = 0.24
 of the drop height flags "large_foot": the angle is extrapolated from above it and can be far from the
 slope of the outline at the contact line, and whether the foot is optical or physical cannot be told
 from the image. The 48 benchmark images, whose feet are optical, reach 0.217."""
+TALLEST_DROP = 2.2
+"""A drop that comes out taller than this many capillary lengths of its liquid (6 mm for water) is flagged
+"size_impossible": the scale, the volume or the needle width is wrong. No sessile drop is taller than 2.11,
+whatever its volume and contact angle, by the Young-Laplace equation."""
 ONE_SIDE = "baseline_one_side"
 """measure flags a measurement "baseline_one_side" when a straight substrate edge was found on one side
 of the drop only (Baseline.side_gap_px is nan): the line, and its tilt, are carried across the drop
@@ -130,6 +133,11 @@ caps of 20 to 140 degrees without a warning are off by 1.08 times their uncertai
 Paired photographs with their Cellamount baselines, one is flagged."""
 
 
+MAX_WORKERS = 61 if sys.platform == "win32" else 1000
+"""The most processes that Python's process pool takes on Windows, and a number beyond use elsewhere."""
+WORKER_LEAD = 2
+
+
 @dataclass(frozen=True)
 class Failure:
     """An image of a batch, or a drop of measure_drops, that could not be measured, and why."""
@@ -138,10 +146,22 @@ class Failure:
     message: str
 
 
-def validate_options(method: str, scale_px_per_mm: float | None = None, volume_ul: float | None = None,
-                     needle_mm: float | None = None) -> None:
-    """Raise ValueError for an unknown method, a scale, volume or needle width that is not a
-    positive number, more than one of them, or the young-laplace method without any of them."""
+@dataclass(frozen=True)
+class Options:
+    """What measure is asked for, checked by check_options."""
+
+    method: MethodChoice
+    scale_px_per_mm: float | None
+    volume_ul: float | None
+    needle_mm: float | None
+    liquid: Liquid
+
+
+def check_options(method: str, scale_px_per_mm: float | None = None, volume_ul: float | None = None,
+                  needle_mm: float | None = None, liquid: Liquid | str = WATER) -> Options:
+    """The options, with a liquid given by its name in LIQUIDS looked up. Raises ValueError for an unknown
+    method or liquid, a scale, volume or needle width that is not a positive number, more than one of
+    them, or the young-laplace method without any of them."""
     if method not in METHOD_CHOICES:
         raise ValueError(f"unknown method {method!r}; choose one of {', '.join(METHOD_CHOICES)}")
     sources = (("the pixel scale", scale_px_per_mm, "px per mm"), ("the drop volume", volume_ul, "uL"),
@@ -157,10 +177,18 @@ def validate_options(method: str, scale_px_per_mm: float | None = None, volume_u
         raise ValueError("the young-laplace method needs the pixel scale in px per mm, the drop volume in uL or the "
                          "needle width in mm (scale_px_per_mm, volume_ul or needle_mm; --scale, --volume-ul or "
                          "--needle-mm on the command line); method auto works without them")
+    if isinstance(liquid, str):
+        if liquid not in LIQUIDS:
+            raise ValueError(f"unknown liquid {liquid!r}; choose one of {', '.join(sorted(LIQUIDS))}, or give "
+                             "Liquid(name, density in kg/m3, surface tension in N/m)")
+        liquid = LIQUIDS[liquid]
+    elif not isinstance(liquid, Liquid):
+        raise ValueError(f"liquid must be a Liquid or a name in LIQUIDS, not {type(liquid).__name__}")
+    return Options(method, scale_px_per_mm, volume_ul, needle_mm, liquid)
 
 
 def measure(image: PathLike | ArrayLike, *, method: MethodChoice = "auto", scale_px_per_mm: float | None = None,
-            volume_ul: float | None = None, needle_mm: float | None = None, liquid: Liquid = WATER,
+            volume_ul: float | None = None, needle_mm: float | None = None, liquid: Liquid | str = WATER,
             roi: Roi | None = None, baseline: BaselinePoints | None = None) -> Measurement:
     """Contact angles of the sessile drop in one image.
 
@@ -179,20 +207,21 @@ def measure(image: PathLike | ArrayLike, *, method: MethodChoice = "auto", scale
     volume_ul        the drop volume in microlitres, from which the scale follows; or
     needle_mm        the outer width of the dispensing needle seen in the image.
                      With any of them the result also has base width, height and volume.
-    liquid           density and surface tension for young-laplace; water at 20 C by default.
+    liquid           density and surface tension for young-laplace: a name in LIQUIDS ("diiodomethane") or a
+                     Liquid; water at 20 C by default.
     roi              (x0, y0, x1, y1): measure only this region of the image, in the image's own
                      pixels with x1 and y1 exclusive (overrides.check_roi). The drop must lie inside
                      with the substrate the baseline is fitted on: 80 px beside the drop on each
                      side, 15 % of its width for drops wider than 530 px, and 10 px below the
                      substrate line. The gray levels, the rough substrate line that the baseline
                      starts from and how sharp the substrate edge is come from the whole image
-                     (silhouette.Surroundings), so that how tightly the region is drawn does not
+                     (scene.Surroundings), so that how tightly the region is drawn does not
                      move the result. When the drop cannot be measured by that line but by one that
                      only the region shows, the measurement is flagged "roi_moves_baseline"; when
                      the region cuts into the substrate the baseline is fitted on,
                      "roi_cuts_substrate". A region that cuts the drop, or ends at the substrate
-                     line, fails. Measurement.roi records the region; coordinates in the CSV stay
-                     in the file's pixels.
+                     line, fails. Measurement.roi records the region; contact points stay in the
+                     file's pixels.
     baseline         ((xa, ya), (xb, yb)): two points on the substrate line in the image's own
                      pixels (overrides.check_baseline). The line through them replaces the fitted
                      baseline, and the rough substrate line the outline is cut at (see
@@ -210,18 +239,17 @@ def measure(image: PathLike | ArrayLike, *, method: MethodChoice = "auto", scale
     inside the image or the given baseline does not cross the region measured, and ValueError for
     invalid options.
     """
-    validate_options(method, scale_px_per_mm, volume_ul, needle_mm)
+    options = check_options(method, scale_px_per_mm, volume_ul, needle_mm, liquid)
     roi, baseline = check_roi(roi), check_baseline(baseline)
     gray, source = _read(image)
-    return _measure_part(gray, source, (method, scale_px_per_mm, volume_ul, needle_mm, liquid), roi, baseline)
+    return _measure_part(gray, source, options, roi, baseline)
 
 
-def _measure_part(gray: NDArray[np.float64], source: str, options: tuple, roi: Roi | None,
+def _measure_part(gray: NDArray[np.float64], source: str, options: Options, roi: Roi | None,
                   baseline: BaselinePoints | None, *, drop: tuple[int, int] | None = None) -> Measurement:
-    """measure on the image read, with options (method, scale_px_per_mm, volume_ul, needle_mm, liquid).
-    drop: roi is the space between its neighbours of the drop on these columns of the file, so nothing
-    but the gray levels is taken from the image beside it, other objects in it are dust, and it is not
-    flagged for a baseline of its own."""
+    """measure on the image read. drop: roi is the space between its neighbours of the drop on these
+    columns of the file, so nothing but the gray levels is taken from the image beside it, other objects
+    in it are dust, and it is not flagged for a baseline of its own."""
     part, views = _views(gray, roi, baseline)
     if drop is not None:
         views = views[-1:]
@@ -230,7 +258,7 @@ def _measure_part(gray: NDArray[np.float64], source: str, options: tuple, roi: R
         for step in dict.fromkeys((image_step(part.shape), 1)):
             around = None if whole is None else _around(whole, gray, roi, step, drop=drop)
             try:
-                m = _measure(downsample(part, step), step, source, *options, roi, around, baseline)
+                m = _measure(View(downsample(part, step), around), step, source, options, roi, baseline)
             except MeasurementError as exc:
                 error = error or exc
                 continue
@@ -249,14 +277,14 @@ def _read(image: PathLike | ArrayLike) -> tuple[NDArray[np.float64], str]:
 
 def measure_drops(image: PathLike | ArrayLike, *, method: MethodChoice = "auto",
                   scale_px_per_mm: float | None = None, volume_ul: float | None = None,
-                  needle_mm: float | None = None, liquid: Liquid = WATER, roi: Roi | None = None,
+                  needle_mm: float | None = None, liquid: Liquid | str = WATER, roi: Roi | None = None,
                   baseline: BaselinePoints | None = None) -> list[Measurement | Failure]:
     """Contact angles of every drop on the substrate, one result per drop from left to right.
 
-    Takes the image and the options of measure. The drops are found as silhouette.find_drops finds
+    Takes the image and the options of measure. The drops are found as drops.find_drops finds
     them, in the region of interest when one is given; each whole drop is then measured by
     measure on a region (Measurement.roi) of the rows measured and of the columns from its left
-    neighbour's foot to its right neighbour's (silhouette.Drop.columns), or to the frame, with the
+    neighbour's foot to its right neighbour's (drops.Drop.columns), or to the frame, with the
     gray levels of the whole image and the given baseline, if any, shared by all drops, and nothing
     else from outside the region, where the other drops lie. Sources are
     "name#1", "name#2", ... and Measurement.drop_index is 1, 2, ... volume_ul is the volume of each
@@ -264,7 +292,7 @@ def measure_drops(image: PathLike | ArrayLike, *, method: MethodChoice = "auto",
 
     A drop cut by the frame (by the region of interest when one is given), touching a neighbour
     with no substrate between them, or that measure cannot measure gives a Failure that says why.
-    Each side's substrate line is fitted on the stretch of substrate silhouette.BASELINE_CLEAR and
+    Each side's substrate line is fitted on the stretch of substrate baseline.BASELINE_CLEAR and
     BASELINE_SPAN place beside the contact point, which a neighbour can cut short: see
     NEAR_NEIGHBOUR for what follows, and a region of interest too, which flags the drop
     "roi_cuts_substrate" as in measure. near_border is judged against the frame, not the drop's
@@ -272,10 +300,9 @@ def measure_drops(image: PathLike | ArrayLike, *, method: MethodChoice = "auto",
     raises, so does this, unless one drop was found, which then gets the Failure. Raises ValueError
     for invalid options.
     """
-    validate_options(method, scale_px_per_mm, volume_ul, needle_mm)
+    options = check_options(method, scale_px_per_mm, volume_ul, needle_mm, liquid)
     roi, baseline = check_roi(roi), check_baseline(baseline)
     gray, name = _read(image)
-    options = (method, scale_px_per_mm, volume_ul, needle_mm, liquid)
     region = roi or (0, 0, gray.shape[1], gray.shape[0])
     try:
         drops = _find_drops(gray, roi, baseline)
@@ -317,18 +344,18 @@ def _compare_scales(results: list[Measurement | Failure]) -> list[Measurement | 
 
 
 def _find_drops(gray: NDArray[np.float64], roi: Roi | None, baseline: BaselinePoints | None) -> list[Drop]:
-    """silhouette.find_drops on the region as measure would search it, with Drop.columns and
+    """drops.find_drops on the region as measure would search it, with Drop.columns and
     Drop.bbox in the image file's pixels: each column of the averaged grid becomes the file columns
     it covers."""
     part, views = _views(gray, roi, baseline)
     step = image_step(part.shape)
-    line = None if baseline is None else _grid_baseline(baseline, roi, step)
     x0, y0 = (roi[0], roi[1]) if roi is not None else (0, 0)
+    line = None if baseline is None else _grid_baseline(baseline, Grid(x0, y0, step))
     error = None
     for whole in views:
         around = None if whole is None else _around(whole, gray, roi, step)
         try:
-            drops = find_drops(downsample(part, step), around=around, substrate_line=line)
+            drops = find_drops(View(downsample(part, step), around), substrate_line=line)
         except MeasurementError as exc:
             error = error or exc
             continue
@@ -353,7 +380,7 @@ def _windows(drops: list[Drop], region: Roi) -> list[Roi]:
 def _free_substrate(drops: list[Drop], k: int, window: Roi) -> tuple[dict[int, int], float]:
     """The columns of substrate beside the foot of drop k (from 1) in its window, keyed k - 1 for the
     left and k + 1 for the right side, and how many of them its substrate line is fitted on
-    (silhouette.BASELINE_CLEAR and BASELINE_SPAN, on the grid the region is measured on)."""
+    (baseline.BASELINE_CLEAR and BASELINE_SPAN, on the grid the region is measured on)."""
     drop, step = drops[k - 1], image_step((window[3] - window[1], window[2] - window[0]))
     base = (drop.columns[1] - drop.columns[0] + 1) / step
     reach = step * (max(BASELINE_CLEAR[0], BASELINE_CLEAR[1] * base) + max(BASELINE_SPAN[0], BASELINE_SPAN[1] * base))
@@ -382,7 +409,7 @@ def _near_border(m: Measurement, frame: Roi) -> bool:
     """Whether a contact point lies within NEAR_BORDER of the left or right border of frame, a region of
     the image file."""
     margin = NEAR_BORDER * (frame[2] - frame[0])
-    return any(not frame[0] + margin <= m.to_image(r.contact_xy)[0] <= frame[2] - 1 - margin
+    return any(not frame[0] + margin <= r.contact_xy[0] <= frame[2] - 1 - margin
                for r in (m.left, m.right) if r is not None)
 
 
@@ -419,7 +446,7 @@ def _views(gray: NDArray[np.float64], roi: Roi | None,
         _check_crossing(baseline, (x0, y0, x1, y1))
     if roi is None:
         return gray, [None]
-    whole = surroundings(downsample(gray, image_step(gray.shape)))
+    whole = View(downsample(gray, image_step(gray.shape))).surroundings()
     views = [whole] if whole.line is None or baseline is not None else [whole, replace(whole, line=None, joined=False)]
     return np.ascontiguousarray(gray[y0:y1, x0:x1]), views
 
@@ -436,8 +463,8 @@ def _around(whole: Surroundings, gray: NDArray[np.float64], roi: Roi, step: int,
     line = whole.line
     if line is not None:
         k = image_step(gray.shape)
-        ends = (line.to_image(np.array([[0.0, 0.0], [gray.shape[1] / k, 0.0]])) + 0.5) * k - 0.5
-        line = _grid_baseline(((ends[0][0], ends[0][1]), (ends[1][0], ends[1][1])), roi, step)
+        ends = Grid(step=k).to_file(line.to_image(np.array([[0.0, 0.0], [gray.shape[1] / k, 0.0]])))
+        line = _grid_baseline(((ends[0][0], ends[0][1]), (ends[1][0], ends[1][1])), Grid(x0, y0, step))
     return replace(whole, line=line, image=image, offset=((x0 - left) // step, (y0 - top) // step),
                    drop=None if drop is None else ((drop[0] - x0) // step, (drop[1] - x0) // step))
 
@@ -454,64 +481,65 @@ def _check_crossing(points: BaselinePoints, region: Roi) -> None:
                                f"the drop")
 
 
-def _grid_baseline(points: BaselinePoints, roi: Roi | None, step: int) -> Baseline:
-    """The line through two points of the image file, on the grid of the region averaged over
-    step x step blocks, with no residual or side gap and a height_sd_px of 1."""
-    x0, y0 = (roi[0], roi[1]) if roi is not None else (0, 0)
-    a, b = sorted(np.array([((x - x0 + 0.5) / step - 0.5, (y - y0 + 0.5) / step - 0.5) for x, y in points]),
-                  key=lambda p: p[0])
+def _grid_baseline(points: BaselinePoints, grid: Grid) -> Baseline:
+    """The line through two points of the image file, on the grid, with no residual or side gap and a
+    height_sd_px of 1."""
+    a, b = sorted(grid.from_file(points), key=lambda p: p[0])
     return Baseline(origin=0.5 * (a + b), direction=(b - a) / np.hypot(*(b - a)), residual_px=float("nan"),
                     side_gap_px=float("nan"), height_sd_px=1.0)
 
 
-def _given_sd_px(points: BaselinePoints, step: int, profile: Profile) -> float:
-    """The SD (px of the grid measured on) of the line through two points, each GIVEN_POINT_SD_PX off,
-    at the contact point farther from their middle, the origin of the profile's baseline."""
-    span = math.dist(*points) / step
-    reach = max(abs(float(flank[0, 0])) for flank in (profile.left, profile.right))
-    return GIVEN_POINT_SD_PX * math.sqrt(0.5 + 2.0 * (reach / span) ** 2)
-
-
-def _check_given(gray: NDArray[np.float64], silhouette: Silhouette, profile: Profile,
-                 around: Surroundings | None) -> tuple[float, bool]:
-    """The height_sd_px of the given baseline (the profile's) in the light of the baseline fitted to the
-    image, and whether it passes a contact point too far from that one for an uncertainty to account for
-    (OFF_EDGE_PX). silhouette is the one found with the given baseline; it serves where none is found
-    without, as for a drop that is high enough only above a line drawn too low."""
+def _given_baseline(view: View, silhouette: Silhouette, profile: Profile, points: BaselinePoints,
+                    step: int) -> Baseline:
+    """The baseline through the two given points (the profile's), with the height_sd_px it earns and its
+    flags: GIVEN_BASELINE_SD, GIVEN_POINT_SD_PX and OFF_EDGE_PX. silhouette is the one found with it."""
     given = profile.baseline
-    try:
-        try:
-            silhouette = find_silhouette(gray, around=around)
-        except MeasurementError:
-            pass
-        fitted = fit_baseline(gray, silhouette, around=around)
-    except MeasurementError:
-        return given.height_sd_px, False
-    contacts = given.to_image(np.array([[profile.left[0, 0], 0.0], [profile.right[0, 0], 0.0]]))
+    ends = np.array([profile.left[0], profile.right[0]])
+    gap = float(ends[:, 1].max())
+    span = math.dist(*points) / step
+    of_points = GIVEN_POINT_SD_PX * math.sqrt(0.5 + 2.0 * (float(np.abs(ends[:, 0]).max()) / span) ** 2)
+    sd = max(1.0, GIVEN_BASELINE_SD * gap, of_points)
+    fitted = _fitted_baseline(view, silhouette)
+    if fitted is None:
+        return replace(given, height_sd_px=sd, flags=("baseline_given",))
+    contacts = given.to_image(np.column_stack([ends[:, 0], np.zeros(2)]))
     distance = float(np.abs(fitted.to_local(contacts)[:, 1]).max())
-    if distance > max(OFF_EDGE_PX, OFF_EDGE_SDS * max(given.height_sd_px, fitted.height_sd_px)):
-        return given.height_sd_px, True
-    return max(given.height_sd_px, math.hypot(1.0, max(0.0, distance - (fitted.height_sd_px - 1.0)))), False
+    if distance > max(OFF_EDGE_PX, OFF_EDGE_SDS * max(sd, fitted.height_sd_px)):
+        return replace(given, height_sd_px=sd, flags=("baseline_given", "baseline_off_edge"))
+    sd = max(sd, math.hypot(1.0, max(0.0, distance - (fitted.height_sd_px - 1.0))))
+    return replace(given, height_sd_px=sd, flags=("baseline_given",))
 
 
-def _measure(gray: NDArray[np.float64], step: int, source: str, method: MethodChoice, scale_px_per_mm: float | None,
-             volume_ul: float | None, needle_mm: float | None, liquid: Liquid, roi: Roi | None,
-             around: Surroundings | None, baseline_points: BaselinePoints | None) -> Measurement:
-    """measure on the image or region averaged over step x step blocks (already done to gray)."""
-    given = None if baseline_points is None else _grid_baseline(baseline_points, roi, step)
-    silhouette = find_silhouette(gray, around=around, substrate_line=given)
-    profile = make_profile(silhouette, given if given is not None else fit_baseline(gray, silhouette, around=around))
-    off_edge = False
-    if given is not None:
-        gap = max(float(flank[:, 1].min()) for flank in (profile.left, profile.right))
-        height_sd = max(1.0, GIVEN_BASELINE_SD * gap, _given_sd_px(baseline_points, step, profile))
-        profile = replace(profile, baseline=replace(given, height_sd_px=height_sd))
-        height_sd, off_edge = _check_given(gray, silhouette, profile, around)
-        profile = replace(profile, baseline=replace(given, height_sd_px=height_sd))
-    given_scale = scale_px_per_mm / step if scale_px_per_mm is not None else None
-    scale, scale_source = _scale(profile, silhouette, given_scale, volume_ul, needle_mm)
-    used: Method = "young-laplace" if method == "auto" else method
-    capillary_mm = liquid.capillary_length_m * 1e3
+def _fitted_baseline(view: View, silhouette: Silhouette) -> Baseline | None:
+    """The baseline the image itself gives, to check a given one by, or None. silhouette is the one found
+    with the given baseline; it serves where none is found without, as for a drop that is high enough
+    only above a line drawn too low."""
+    try:
+        silhouette = find_silhouette(view)
+    except MeasurementError:
+        pass
+    try:
+        return fit_baseline(view, silhouette)
+    except MeasurementError:
+        return None
+
+
+def _measure(view: View, step: int, source: str, options: Options, roi: Roi | None,
+             points: BaselinePoints | None) -> Measurement:
+    """measure on the image or region averaged over step x step blocks (as view has it), with the baseline
+    through points when they are given."""
+    grid = Grid(*(roi[:2] if roi is not None else (0, 0)), step)
+    if points is None:
+        silhouette = find_silhouette(view)
+        profile = make_profile(silhouette, fit_baseline(view, silhouette))
+    else:
+        given = _grid_baseline(points, grid)
+        silhouette = find_silhouette(view, substrate_line=given)
+        profile = make_profile(silhouette, given)
+        profile = replace(profile, baseline=_given_baseline(view, silhouette, profile, points, step))
+    scale, scale_source = _scale(profile, silhouette, options, step)
+    used: Method = "young-laplace" if options.method == "auto" else options.method
+    capillary_mm = options.liquid.capillary_length_m * 1e3
     gravity = shape_gravity(profile, capillary_mm) if used == "young-laplace" and scale is None else None
     capillary_px = None
     if used == "young-laplace":
@@ -534,31 +562,33 @@ def _measure(gray: NDArray[np.float64], step: int, source: str, method: MethodCh
         raise MeasurementError(left_msg if left_msg == right_msg else f"left side: {left_msg}; right side: {right_msg}")
     left, right = sides.get("left"), sides.get("right")
     size = drop_size(profile, scale) if scale is not None else (None, None, None)
-    notes = (*(("gravity_unknown",) if gravity is not None else ()),
-             *(("baseline_given",) if given is not None else ()), *(("baseline_off_edge",) if off_edge else ()))
-    notes = (*notes, *silhouette.flags)
-    one_side = math.isnan(profile.baseline.side_gap_px) and not ONE_LINE_FLAGS & set(notes)
-    flags = tuple(dict.fromkeys((*notes, *((ONE_SIDE,) if one_side else ()),
-                                 *_flags(left, right, profile.baseline, gray.shape[1]),
-                                 *(("large_foot",) if _large_foot(profile) else ()))))
+    baseline = profile.baseline
+    one_side = math.isnan(baseline.side_gap_px) and not ONE_LINE_FLAGS & set(baseline.flags)
+    flags = tuple(dict.fromkeys((*(("gravity_unknown",) if gravity is not None else ()), *baseline.flags,
+                                 *silhouette.flags, *((ONE_SIDE,) if one_side else ()),
+                                 *_flags(left, right, baseline, view.gray.shape[1]),
+                                 *(("large_foot",) if _large_foot(profile) else ()),
+                                 *(("size_impossible",) if size[1] and size[1] > TALLEST_DROP * capillary_mm else ()))))
+    left, right = (None if r is None else replace(r, contact_xy=tuple(grid.to_file(r.contact_xy).tolist()))
+                   for r in (left, right))
     return Measurement(source=source, method=used, left=left, right=right, silhouette=silhouette, profile=profile,
                        scale_px_per_mm=scale * step if scale is not None else None, base_width_mm=size[0],
                        height_mm=size[1], volume_ul=size[2], flags=flags, scale_source=scale_source, image_step=step,
-                       roi=roi)
+                       roi=roi, liquid=options.liquid if used == "young-laplace" else None)
 
 
-def _scale(profile: Profile, silhouette: Silhouette, scale_px_per_mm: float | None, volume_ul: float | None,
-           needle_mm: float | None) -> tuple[float | None, ScaleSource | None]:
-    """px/mm from whichever of the three was given, and which it was; (None, None) for none."""
-    if volume_ul is not None:
-        return scale_from_volume(profile, volume_ul), "volume"
-    if needle_mm is not None:
+def _scale(profile: Profile, silhouette: Silhouette, options: Options,
+           step: int) -> tuple[float | None, ScaleSource | None]:
+    """Pixels of the grid per mm from whichever option gives them, and which it is; (None, None) for none."""
+    if options.volume_ul is not None:
+        return scale_from_volume(profile, options.volume_ul), "volume"
+    if options.needle_mm is not None:
         if silhouette.needle_width_px is None:
             raise MeasurementError("no needle found: needle_mm (--needle-mm) needs the dispensing needle visible "
                                    "above the drop; give the pixel scale or the drop volume instead")
-        return silhouette.needle_width_px / needle_mm, "needle"
-    if scale_px_per_mm is not None:
-        return scale_px_per_mm, "scale"
+        return silhouette.needle_width_px / options.needle_mm, "needle"
+    if options.scale_px_per_mm is not None:
+        return options.scale_px_per_mm / step, "scale"
     return None, None
 
 
@@ -576,8 +606,8 @@ def _large_foot(profile: Profile) -> bool:
 
 
 def _flags(left: SideResult | None, right: SideResult | None, baseline: Baseline, width: int) -> tuple[str, ...]:
-    """The warnings about the sides and the baseline; how the baseline was placed is noted by
-    find_silhouette (Silhouette.flags) or measure ("baseline_given")."""
+    """The warnings about the sides and the baseline, with the contact points still on the grid of the
+    image or region, width columns wide; how the baseline was placed is in Baseline.flags."""
     flags = []
     margin = NEAR_BORDER * width
     if any(r is not None and not margin <= r.contact_xy[0] <= width - 1 - margin for r in (left, right)):
@@ -594,25 +624,21 @@ def _flags(left: SideResult | None, right: SideResult | None, baseline: Baseline
 
 
 def expand_paths(paths: PathLike | Iterable[PathLike]) -> list[Path]:
-    """Files as given; each folder replaced by its image files (supported suffixes, hidden files
-    skipped, sorted by name, not recursive)."""
+    """Files as given; each folder replaced by its image files (supported suffixes, hidden files and
+    overlays that dropangle saved skipped, sorted by name, not recursive: imageio.read_folder)."""
     if isinstance(paths, (str, os.PathLike)):
         paths = [paths]
     files: list[Path] = []
     for path in map(Path, paths):
-        if path.is_dir():
-            files += sorted(f for f in path.iterdir()
-                            if f.is_file() and f.suffix.lower() in SUPPORTED_SUFFIXES and not f.name.startswith("."))
-        else:
-            files.append(path)
+        files += read_folder(path).images if path.is_dir() else [path]
     return files
 
 
 def measure_many(paths: PathLike | Iterable[PathLike], *, method: MethodChoice = "auto",
                  scale_px_per_mm: float | None = None, volume_ul: float | None = None,
-                 needle_mm: float | None = None, liquid: Liquid = WATER, roi: Roi | None = None,
+                 needle_mm: float | None = None, liquid: Liquid | str = WATER, roi: Roi | None = None,
                  baseline: BaselinePoints | None = None, overrides: PathLike | Mapping[str, Override] | None = None,
-                 all_drops: bool = False) -> Iterator[Measurement | Failure]:
+                 all_drops: bool = False, workers: int = 1) -> Generator[Measurement | Failure, None, None]:
     """Measure files and folders lazily, one result per file of expand_paths(paths), in order, with
     the options of measure (a volume, a roi or a baseline applies to every image). Each result's
     source is the file name, or the path as given when another file of the batch has the same name.
@@ -628,30 +654,88 @@ def measure_many(paths: PathLike | Iterable[PathLike], *, method: MethodChoice =
     over a name row. Relative paths in a CSV start from the CSV's folder, those in a mapping from
     the current one. Rows that match no image are ignored; overrides.unmatched_rows lists them.
 
+    workers measures that many images at a time, each in a process of its own; the results and their
+    order stay the same. A batch left before its end stops with the images begun. A script that asks for
+    more than one worker must keep its own work under if __name__ == "__main__":, because each process
+    imports the script anew.
+
     An image that cannot be measured yields a Failure instead of raising, so one bad file does
     not stop the batch. Invalid options, an overrides file with bad rows and a row that matches
     several images raise ValueError, and an unreadable overrides file OSError, before any image is
     read.
     """
-    validate_options(method, scale_px_per_mm, volume_ul, needle_mm)
+    options = vars(check_options(method, scale_px_per_mm, volume_ul, needle_mm, liquid))
+    if not isinstance(workers, Integral) or isinstance(workers, bool) or workers < 1:
+        raise ValueError(f"workers must be a whole number of 1 or more, got {workers!r}")
     roi, baseline = check_roi(roi), check_baseline(baseline)
     table = read_overrides(overrides) if isinstance(overrides, (str, os.PathLike)) else overrides
-    options = {"method": method, "scale_px_per_mm": scale_px_per_mm, "volume_ul": volume_ul, "needle_mm": needle_mm,
-               "liquid": liquid}
     files = expand_paths(paths)
     rows = [row or Override() for row in match_overrides(table or {}, files)]
     names = Counter(f.name for f in files)
-    jobs = ((f, f.name if names[f.name] == 1 else str(f), {**options, "roi": row.roi or roi,
-                                                            "baseline": row.baseline or baseline})
-            for f, row in zip(files, rows, strict=True))
-    if all_drops:
-        return (result for job in jobs for result in _drops_or_fail(*job))
-    return (_measure_or_fail(*job) for job in jobs)
+    jobs = [_Job(f, f.name if names[f.name] == 1 else str(f), {**options, "roi": row.roi or roi,
+                                                                "baseline": row.baseline or baseline}, all_drops)
+            for f, row in zip(files, rows, strict=True)]
+    return _run(jobs, min(int(workers), len(jobs), MAX_WORKERS))
+
+
+@dataclass(frozen=True)
+class _Job:
+    """One file of a batch. source labels its result: the file name, or the path as given when two files
+    of the batch share their name."""
+
+    path: Path
+    source: str
+    options: dict[str, object]
+    all_drops: bool
+
+    def results(self) -> list[Measurement | Failure]:
+        if self.all_drops:
+            return _drops_or_fail(self.path, self.source, self.options)
+        return [_measure_or_fail(self.path, self.source, self.options)]
+
+
+def _run(jobs: list[_Job], workers: int) -> Generator[Measurement | Failure, None, None]:
+    """The results of the jobs in order, from this process, or from workers new ones at once. They are
+    spawned on every system, as a fork of a process with threads (matplotlib, OpenBLAS) can hang. Only
+    WORKER_LEAD jobs per worker are handed out ahead of the results taken, so that a batch left early, or
+    a program that ends, does not measure the rest."""
+    if workers <= 1:
+        for job in jobs:
+            yield from job.results()
+        return
+    pool = ProcessPoolExecutor(workers, mp_context=get_context("spawn"), initializer=_start_worker)
+    coming = iter(jobs)
+    try:
+        ahead = deque(pool.submit(job.results) for job in islice(coming, WORKER_LEAD * workers))
+        while ahead:
+            while not wait([ahead[0]], timeout=0.2).done:
+                pass  # in short waits, as Ctrl-C does not end a long one on Windows
+            results = ahead.popleft().result()
+            ahead.extend(pool.submit(job.results) for job in islice(coming, 1))
+            yield from results
+    except BrokenProcessPool:
+        raise BrokenProcessPool('a worker process of measure_many stopped before its image was measured. A script '
+                                'that asks for workers must keep its own work under if __name__ == "__main__":, '
+                                'because each worker imports the script anew; if it does, the workers may have run '
+                                'out of memory: ask for fewer') from None
+    finally:
+        pool.shutdown(cancel_futures=True)
+
+
+def _start_worker() -> None:
+    """Leave Ctrl-C to the process that measure_many runs in, which then ends the workers, and end with that
+    process when it is killed."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+    def end_with_parent() -> None:
+        parent_process().join()
+        os._exit(1)
+
+    threading.Thread(target=end_with_parent, daemon=True).start()
 
 
 def _measure_or_fail(path: Path, source: str, options: dict[str, object]) -> Measurement | Failure:
-    """The result labelled source: the file name, or the path as given when two files of the batch
-    share their name."""
+    """measure with the result labelled source, or the image's Failure."""
     try:
         return replace(measure(path, **options), source=source)
     except Exception as exc:

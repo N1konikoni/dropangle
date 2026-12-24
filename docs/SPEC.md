@@ -5,7 +5,8 @@
 Measure the static contact angle of sessile drops from side-view, backlit images, automatically and
 in batches, with an accuracy that is stated and reproducible. Per image: left, right and mean
 angle, an uncertainty per side, the baseline and contact points, flags that separate doubtful
-results from good ones, sizes when a scale is known, and an overlay figure for checking.
+results from good ones, sizes when a scale is known, and an overlay figure for checking. From the
+angles of several liquids on one solid: its surface free energy.
 
 ## Users
 
@@ -18,14 +19,16 @@ results from good ones, sizes when a scale is known, and an overlay figure for c
 ## Scope
 
 Input: PNG, JPEG, BMP or TIFF, 8 to 16 bit, gray or colour, any size; a dark drop on a brighter background,
-seen from the side, on a substrate below it, one whole drop per image. The substrate may be tilted
+seen from the side, on a substrate below it. Several drops may stand on it; each whole one is measured
+on its own when the user asks for all of them. The substrate may be tilted
 a few degrees, its edge may rise across the frame or fade into a glow band, the light may be
 uneven, and a mirror reflection, a bright spot inside the drop or a dispensing needle above or in
 the drop may be present.
 
-Out of scope, each rejected with its reason or documented: several drops in one image, a drop cut
-by the frame, a light drop on a dark background, a camera looking down on the substrate,
-non-axisymmetric drops, pendant drops, captive bubbles, dynamic angles and video, a GUI.
+Out of scope, each rejected with its reason or documented: a drop cut by the frame, a light drop on
+a dark background, a camera looking down on the substrate, non-axisymmetric drops, pendant drops,
+captive bubbles, dynamic angles and video, a GUI other than the window of `dropangle pick`, in which
+the user marks a region and a baseline.
 
 ## Pipeline
 
@@ -34,15 +37,17 @@ non-axisymmetric drops, pendant drops, captive bubbles, dynamic angles and video
    `imageio.WORK_MAX_PX` (1600 px) on a side is averaged over square pixel blocks
    (`Measurement.image_step`); coordinates in the CSV and the pixel scale refer to the file's own
    pixels.
-2. **Silhouette** (`silhouette.find_silhouette`). Take the subpixel iso-contour of the drop at a
-   level halfway between the background's and the drop's gray (the background is the largest
-   bright region, joined by large bright regions at the top border); remove a dispensing needle and measure its width; reject several
-   drops, a cut drop and a light-on-dark image with that reason.
-3. **Baseline** (`silhouette.fit_baseline`). Fit a straight, possibly tilted line to the substrate
+2. **Silhouette** (`scene.View`, `drops.find_drops`, `silhouette.find_silhouette`). Smooth the image
+   and find its gray levels and the rough substrate line; the background is the largest bright region,
+   joined by large bright regions at the top border. Find the drops on the substrate. Take the
+   subpixel iso-contour of the drop at a level halfway between the background's and the drop's gray;
+   remove a dispensing needle and measure its width; reject several drops, a cut drop and a
+   light-on-dark image with that reason.
+3. **Baseline** (`baseline.fit_baseline`). Fit a straight, possibly tilted line to the substrate
    edge just outside each contact point. Under an overhanging drop in a glow band, use the corners
    at the tips of the dim gaps; with a dark reflection, use the mirror plane. Record how far the
    true contact line may lie from the line (`Baseline.height_sd_px`, 1 px on clean images).
-4. **Profile** (`silhouette.make_profile`). Split the outline into left and right flanks in
+4. **Profile** (`profile.make_profile`). Split the outline into left and right flanks in
    baseline coordinates and find the foot, the flatter fillet where the outline meets the substrate.
 5. **Scale** (`api`). From `scale_px_per_mm`, from `volume_ul` (the volume of revolution of the
    profile) or from `needle_mm` (the measured needle width), when one is given.
@@ -57,10 +62,10 @@ non-axisymmetric drops, pendant drops, captive bubbles, dynamic angles and video
 7. **Uncertainty.** Half the range of the angle over nearby fit windows and baseline offsets of
    max(1 px, `height_sd_px`), combined with the spread over capillary lengths when gravity was
    fitted.
-8. **Flags.** Warnings and notes as listed in the README; `results.INFORMATIONAL_FLAGS` names the
-   notes.
-9. **Output.** `Measurement` objects, CSV rows (`results`), overlay figures (`overlay`), the
-   `dropangle measure` command.
+8. **Flags.** Warnings and notes as listed in `docs/results.md`; `types.INFORMATIONAL_FLAGS` names the
+   notes and `Measurement.warnings` leaves them out. `baseline.FLAGS` explains those of the baseline.
+9. **Output.** `Measurement` objects, CSV rows (`results`), overlay figures (`overlay`), the commands
+   `dropangle measure`, `dropangle pick` and `dropangle sfe`.
 
 ## Acceptance criteria
 
@@ -84,10 +89,11 @@ Each is checked by the test suite.
   past a bad file and exits with status 2 and one line on bad arguments.
 - **B7** Clear errors: no drop, several drops, a drop touching the frame, a light drop, too little
   contrast, an unreadable or unsupported file.
-- **B8** The tests pass on Linux, macOS and Windows with Python 3.11 to 3.13 and the newest
-  dependency releases (GitHub Actions).
-- **B9** Every `dropangle` command and Python block in the README runs as written, with its shown
-  output (`test_readme.py`).
+- **B8** The tests pass on Linux, macOS and Windows with Python 3.11, 3.13 and 3.15, on Linux with 3.12
+  and 3.14, with the newest dependency releases, and once with the oldest supported ones (GitHub
+  Actions).
+- **B9** Every `dropangle` command and Python block in the README and the guides in `docs/` runs as
+  written, with its shown output, and their links lead somewhere (`test_readme.py`).
 - **B10** On the public datasets, where fetched: the MAE and failure counts in
   `tests/test_public_benchmark.py` hold, nothing crashes, and no image in scope is more than 10
   degrees off without a warning, apart from the listed known ones.
@@ -139,7 +145,8 @@ Each is checked by the test suite.
    van Oss-Chaudhury-Good, and from one liquid by Neumann's equation of state; uncertainties
    propagated from the angles' uncertainties (or their spread over drops). Liquid components from
    cited tables, consistent with `LIQUIDS`. Command line: `dropangle sfe LIQUID=ANGLE[+-UNC] ...`
-   or `LIQUID=results.csv` (the measured rows of a `dropangle measure --out` file).
+   or `LIQUID=results.csv` (the measured rows of a `dropangle measure --out` file, refused when its
+   column `liquid` names another probe liquid).
 
 ### Acceptance criteria
 

@@ -11,9 +11,9 @@ from conftest import IMAGES
 from test_silhouette import render_cap
 
 from dropangle.api import Failure, measure, measure_drops, measure_many
+from dropangle.drops import find_drops
 from dropangle.imageio import read_gray
-from dropangle.results import warnings
-from dropangle.silhouette import find_drops
+from dropangle.scene import View
 from dropangle.types import Measurement, MeasurementError
 
 
@@ -44,7 +44,7 @@ def side_by_side(names: list[str], gaps: list[int], outer: int = 150) -> tuple[n
 
 
 def test_find_drops_lists_whole_and_cut_drops_left_to_right():
-    drops = find_drops(caps(480.0, 230.0, 15.0))
+    drops = find_drops(View(caps(480.0, 230.0, 15.0)))
     assert [d.borders for d in drops] == [("left",), (), ()]
     assert [d.columns[0] < d.bbox[0] <= d.bbox[2] < d.columns[1] for d in drops[1:]] == [True, True]
     assert drops[1].columns[0] - drops[0].columns[1] > 40 and drops[2].columns[0] - drops[1].columns[1] > 75
@@ -53,19 +53,19 @@ def test_find_drops_lists_whole_and_cut_drops_left_to_right():
 
 
 def test_find_drops_tells_touching_drops_apart():
-    joined = find_drops(caps(260.0, 380.0))
+    joined = find_drops(View(caps(260.0, 380.0)))
     assert len(joined) == 2 and joined[0].columns[1] + 1 == joined[1].columns[0]
     assert 310 <= joined[0].columns[1] <= 330, "parted where the tops meet"
-    feet = find_drops(caps(242.0, 398.0))
+    feet = find_drops(View(caps(242.0, 398.0)))
     assert len(feet) == 2 and feet[0].columns[1] + 1 == feet[1].columns[0], "contact lines 4 px into each other"
-    apart = find_drops(caps(238.0, 402.0))
+    apart = find_drops(View(caps(238.0, 402.0)))
     assert apart[1].columns[0] - apart[0].columns[1] > 3, "4 px of substrate between the contact lines"
 
 
 @pytest.mark.parametrize("image", [render_cap(60).image, render_cap(90, needle=(20.0, 15.0, 0.0)).image,
                                    render_cap(150).image, render_cap(120, glow=(30.0, 0.25)).image])
 def test_one_drop_is_one_drop(image):
-    assert len(find_drops(image)) == 1
+    assert len(find_drops(View(image))) == 1
 
 
 def test_one_drop_measures_as_measure_does():
@@ -80,7 +80,7 @@ def test_one_drop_measures_as_measure_does():
 
 def test_each_drop_is_measured_on_the_substrate_between_its_neighbours():
     image = caps(130.0, 500.0)
-    drops = find_drops(image)
+    drops = find_drops(View(image))
     assert 208 <= drops[0].columns[1] <= 212 and 418 <= drops[1].columns[0] <= 422
     results = measure_drops(image, method="circle")
     assert [r.source for r in results] == ["<array>#1", "<array>#2"]
@@ -89,7 +89,7 @@ def test_each_drop_is_measured_on_the_substrate_between_its_neighbours():
     assert first.roi == (0, 0, drops[1].columns[0], 480) and second.roi == (drops[0].columns[1] + 1, 0, 640, 480)
     for m, x in zip(results, (130.0, 500.0), strict=True):
         assert m.left.angle_deg == pytest.approx(60.0, abs=0.5) and m.right.angle_deg == pytest.approx(60.0, abs=0.5)
-        assert m.to_image(m.left.contact_xy)[0] == pytest.approx(x - 80.0, abs=1.0)
+        assert m.left.contact_xy[0] == pytest.approx(x - 80.0, abs=1.0)
         assert "near_neighbour" not in m.flags
 
 
@@ -108,7 +108,7 @@ def test_a_neighbour_closer_than_the_baseline_needs_is_flagged():
     results = measure_drops(caps(170.0, 346.0), method="circle")
     assert all(isinstance(r, Measurement) for r in results)
     for m in results:
-        assert {"near_neighbour", "baseline_one_side"} <= set(warnings(m)) and math.isnan(m.baseline.side_gap_px)
+        assert {"near_neighbour", "baseline_one_side"} <= set(m.warnings) and math.isnan(m.baseline.side_gap_px)
     roomy = measure_drops(caps(130.0, 500.0), method="circle")
     assert all("near_neighbour" not in m.flags and np.isfinite(m.baseline.side_gap_px) for m in roomy)
     given = measure_drops(caps(170.0, 346.0), method="circle", baseline=((0.0, 330.0), (639.0, 330.0)))
@@ -123,7 +123,7 @@ def test_one_volume_for_drops_of_different_size_is_flagged():
     unequal = np.minimum(render_cap(110, half_base=50.0, contact=(150.0, 330.0)).image,
                          render_cap(110, half_base=90.0, contact=(450.0, 330.0)).image)
     results = measure_drops(unequal, volume_ul=8.0)
-    assert len(results) == 2 and all("scales_disagree" in warnings(m) for m in results)
+    assert len(results) == 2 and all("scales_disagree" in m.warnings for m in results)
     assert results[0].scale_px_per_mm < 0.7 * results[1].scale_px_per_mm
     assert not any("scales_disagree" in m.flags for m in measure_drops(unequal, scale_px_per_mm=40.0))
     assert not any("scales_disagree" in m.flags for m in measure_drops(caps(130.0, 500.0), volume_ul=8.0))
@@ -138,15 +138,15 @@ def test_a_small_drop_beside_a_large_one_is_measured_and_dust_is_not():
     assert len(results) == 2
     for m, angle in zip(results, (90.0, 60.0), strict=True):
         assert m.left.angle_deg == pytest.approx(angle, abs=0.6) and m.right.angle_deg == pytest.approx(angle, abs=0.6)
-        assert warnings(m) == ()
+        assert m.warnings == ()
 
 
 def test_a_region_that_cuts_the_substrate_beside_several_drops_is_flagged():
     image = caps(200.0, 600.0, shape=(480, 800))
     tight = measure_drops(image, method="circle", roi=(90, 0, 710, 480))
-    assert ["roi_cuts_substrate" in warnings(m) for m in tight] == [True, True]
+    assert ["roi_cuts_substrate" in m.warnings for m in tight] == [True, True]
     one = measure_drops(image, method="circle", roi=(90, 0, 800, 480))
-    assert ["roi_cuts_substrate" in warnings(m) for m in one] == [True, False]
+    assert ["roi_cuts_substrate" in m.warnings for m in one] == [True, False]
     given = measure_drops(image, method="circle", roi=(90, 0, 710, 480), baseline=((0.0, 330.0), (799.0, 330.0)))
     assert not any("roi_cuts_substrate" in m.flags for m in given), "no substrate edge is needed"
 
@@ -155,7 +155,7 @@ def test_a_region_of_interest_limits_the_drops():
     image = caps(130.0, 500.0, 1000.0, shape=(480, 1200))
     results = measure_drops(image, method="circle", roi=(300, 0, 1200, 480))
     assert isinstance(results[0], Measurement) and len(results) == 2 and results[0].roi[0] == 300
-    assert results[0].to_image(results[0].left.contact_xy)[0] == pytest.approx(420.0, abs=1.0)
+    assert results[0].left.contact_xy[0] == pytest.approx(420.0, abs=1.0)
     cut = measure_drops(image, method="circle", roi=(100, 0, 1200, 480))
     assert "touches the left border of the region of interest" in cut[0].message
 
@@ -199,7 +199,7 @@ def test_measure_many_lists_the_drops_of_each_image(tmp_path):
     assert [type(r) for r in results] == [Measurement, Measurement, Failure, Measurement]
     (several,) = measure_many([tmp_path / "two.png"], method="circle")
     assert isinstance(several, Failure) and "found 2 drops" in several.message
-    assert "measure_drops (dropangle measure --all-drops)" in several.message
+    assert "with --all-drops (measure_drops in Python)" in several.message
 
 
 def test_the_several_drops_message_lists_them_left_to_right():

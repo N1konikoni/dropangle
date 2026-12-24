@@ -57,7 +57,7 @@ Images in scope only. `auto` and `young-laplace` use the dataset's pixel scale w
 (alkhalid) or the drop volume (pompffe, nominal 2 uL); `-noscale` rows run without. Synthetic rows
 give the error of each side against the exact angle; photograph rows give dropangle's mean angle
 minus the reference. "warned" counts images with a warning flag (every flag except
-`dropangle.results.INFORMATIONAL_FLAGS`). "silent >10" counts images more than 10 deg off (outside
+`dropangle.types.INFORMATIONAL_FLAGS`). "silent >10" counts images more than 10 deg off (outside
 all references, for photographs) with no warning.
 
 | dataset | method | reference | images | failed | warned | MAE | mean diff | 95% limits | max | silent >10 |
@@ -116,9 +116,15 @@ images, in mJ/m2:
 
 The authors published Neumann values for these drops (Int. J. Adhes. Adhes. 2024, arXiv 2312.02077,
 Table A.1, with slightly different surface tensions and form of the equation) and OWRK values for
-other drops of the same materials (2018, arXiv 1810.10904). From the goniometer's angles dropangle
-agrees with their Neumann values within 1 mJ/m2. From its own angles it reads up to 3 mJ/m2 lower on
-PTFE, because its Young-Laplace angles are higher than the goniometer's.
+other drops of the same materials (2018, arXiv 1810.10904). From the goniometer's angles, dropangle
+agrees with their Neumann values within 1 mJ/m2.
+
+From its own angles (`auto`) it reads lower on PTFE with every liquid, and on POM with diiodomethane,
+because its Young-Laplace angles are higher than the goniometer's there. With OWRK it is 2.4 mJ/m2
+below the value from the goniometer's angles on POM and 3.2 below on PTFE, where it is also 3.5 below
+the authors' value. With Neumann's equation and diiodomethane it is 2.6 and 3.0 below. These
+differences are up to 12 times the stated uncertainty, which covers the spread of the drops only. It
+does not cover an error that all the angles of a liquid share.
 
 ## Several drops in one image
 

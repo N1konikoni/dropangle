@@ -22,7 +22,7 @@ from dropangle.overrides import (
     unmatched_rows,
     write_override,
 )
-from dropangle.silhouette import MAX_TILT_DEG
+from dropangle.scene import MAX_TILT_DEG
 
 
 def write_rows(path: Path, *lines: str) -> Path:
@@ -331,3 +331,19 @@ def test_unmatched_rows_names_them_and_the_file_that_differs_in_case(tmp_path, m
     assert unmatched_rows(other_case, files) == ({} if IGNORES_CASE else {"Y.PNG": files[1], "A/x.png": files[0]})
     path = write_rows(tmp_path / "o.csv", HEADER, f"a/x.png,{ROW}", f"b/x.png,{ROW}")
     assert unmatched_rows(read_overrides(path), files) == {str((tmp_path / "b" / "x.png").resolve()): None}
+
+
+def test_a_file_with_names_beyond_ascii_opens_in_excel_and_reads_back(tmp_path):
+    table = tmp_path / "overrides.csv"
+    write_override(table, tmp_path / "drop.png", roi=(0, 0, 100, 100))
+    assert table.read_bytes().startswith(b"image,")
+    write_override(table, tmp_path / "水滴 1.png", roi=(0, 0, 200, 200))
+    assert table.read_bytes().startswith(b"\xef\xbb\xbfimage,"), "the byte order mark that Excel goes by"
+    assert [row.roi for row in read_overrides(table).values()] == [(0, 0, 100, 100), (0, 0, 200, 200)]
+
+
+def test_semicolons_are_named_as_the_problem(tmp_path):
+    table = tmp_path / "overrides.csv"
+    table.write_text(";".join(COLUMNS) + "\nal.png;1;2;300;400;;;;\n")
+    with pytest.raises(ValueError, match="its cells are separated by semicolons, save it with commas"):
+        read_overrides(table)

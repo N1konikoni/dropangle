@@ -7,10 +7,11 @@ image (gray, float in [0, 1])
   -> SideResult   angle, uncertainty and fit for one side
   -> Measurement  everything for one image
 
-Image coordinates: x to the right, y down, in pixels, origin at the top-left pixel centre. An image
-larger than imageio.WORK_MAX_PX on a side is measured on a grid of image_step x image_step pixel
-blocks (Measurement.image_step); the coordinates in the records are on that grid, and
-Measurement.to_image converts them to the image's own pixels.
+Image coordinates: x to the right, y down, in pixels, origin at the top-left pixel centre. A region of
+the image is measured on a grid that starts at its corner, and an image larger than
+imageio.WORK_MAX_PX on a side on a grid of blocks of pixels (Grid). Silhouette, Baseline and Profile
+are in the pixels of that grid; Measurement.grid converts them to the image file's own pixels, in
+which the contact points (SideResult.contact_xy) of a Measurement are.
 Baseline coordinates: s along the baseline (increasing to the right of the image),
 h height above the baseline (positive towards the drop apex), both in pixels.
 """
@@ -22,7 +23,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 Side = Literal["left", "right"]
 Method = Literal["circle", "young-laplace", "polynomial"]
@@ -41,6 +42,35 @@ BaselinePoints = tuple[tuple[float, float], tuple[float, float]]
 
 class MeasurementError(ValueError):
     """An image cannot be measured. The message says why and, where possible, what to change."""
+
+
+INFORMATIONAL_FLAGS = frozenset({"gravity_unknown", "foot_not_found", "baseline_from_gap_tips",
+                                 "baseline_from_mirror_plane", "soft_substrate_edge", "baseline_given"})
+"""Flags that say how a result was made rather than cast doubt on it: gravity_unknown on every
+measurement made without a pixel scale, foot_not_found on most drops whose outline meets the
+substrate without a visible fillet, the three notes on how the baseline was found, whose doubt enters
+each side's uncertainty through Baseline.height_sd_px (and so the "uncertain" flag where it matters
+for the angle), and baseline_given on every measurement whose baseline the caller gave (measure's
+baseline), whose height_sd_px grows where the outline ends above that line. Every other flag is a
+warning (Measurement.warnings)."""
+
+
+@dataclass(frozen=True)
+class Grid:
+    """The pixels an image was measured on: blocks of step x step pixels of the image file, from the
+    file's pixel (x0, y0) on."""
+
+    x0: int = 0
+    y0: int = 0
+    step: int = 1
+
+    def to_file(self, xy: ArrayLike) -> NDArray[np.float64]:
+        """Points (x, y) of the grid, one or an (N, 2) array, in the image file's pixels."""
+        return np.array([self.x0, self.y0]) + (np.asarray(xy, dtype=float) + 0.5) * self.step - 0.5
+
+    def from_file(self, xy: ArrayLike) -> NDArray[np.float64]:
+        """Points (x, y) of the image file, one or an (N, 2) array, on the grid."""
+        return (np.asarray(xy, dtype=float) - np.array([self.x0, self.y0]) + 0.5) / self.step - 0.5
 
 
 @dataclass(frozen=True)
@@ -82,7 +112,7 @@ and surface energies use the same values. Use Liquid(name, density, surface_tens
 liquids, temperatures or measured values."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Silhouette:
     """The drop's outer outline above the substrate.
 
@@ -95,8 +125,8 @@ class Silhouette:
     image_shape  (height, width) of the image.
     needle_width_px  measured width of a dispensing needle entering from the top border, subpixel,
                  or None when there is no needle.
-    flags     notes from finding the outline and the baseline, such as "baseline_from_gap_tips";
-              measure copies them into Measurement.flags.
+    flags     notes from finding the outline, such as "larger_drop_cut" (baseline.FLAGS); measure
+              copies them into Measurement.flags.
     """
 
     outline: NDArray[np.float64]
@@ -107,7 +137,7 @@ class Silhouette:
     flags: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Baseline:
     """The substrate line.
 
@@ -118,6 +148,8 @@ class Baseline:
                   at the drop centre; large values mean a curved or stepped substrate edge.
     height_sd_px  how far, in pixels along the normal, the true contact line may lie from this
                   line; the angle uncertainty moves the line by this much up and down.
+    flags         notes on how the line was found, such as "baseline_from_gap_tips"
+                  (baseline.FLAGS); measure copies them into Measurement.flags.
     """
 
     origin: NDArray[np.float64]
@@ -125,6 +157,7 @@ class Baseline:
     residual_px: float
     side_gap_px: float
     height_sd_px: float = 1.0
+    flags: tuple[str, ...] = ()
 
     @property
     def tilt_deg(self) -> float:
@@ -152,7 +185,7 @@ class Baseline:
         return replace(self, origin=self.origin + dh * self.normal)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Profile:
     """The outline in baseline coordinates.
 
@@ -183,7 +216,8 @@ class SideResult:
                      of max(1 px, Baseline.height_sd_px), combined with the spread over
                      capillary lengths when gravity was fitted to the shape: stability, not a
                      confidence interval.
-    contact_xy       contact point in image coordinates.
+    contact_xy       contact point: in the image file's pixels in a Measurement, on the grid measured
+                     on (Grid) as fitting.fit_side returns it.
     tangent_xy       unit tangent at the contact point in image coordinates, pointing from the
                      contact point along the liquid-air interface (into the drop outline).
     fit              method-specific parameters for drawing and checking, in baseline
@@ -204,17 +238,22 @@ class SideResult:
     flags: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Measurement:
     """Everything measured on one image.
 
+    left, right      the two sides; None for one that could not be measured.
     scale_px_per_mm  pixels of the image file per millimetre, when known.
+    flags            the notes and warnings on the measurement as a whole; all_flags adds those of its
+                     sides, and warnings are the ones that cast doubt on it.
     image_step       1, or the block size the image was averaged over before measuring (images
                      larger than imageio.WORK_MAX_PX on a side); pixel coordinates and lengths in
-                     silhouette, profile and the side results are on that grid.
+                     silhouette, baseline, profile and SideResult.fit are on that grid.
     roi              the region of the file that was measured (x0, y0, x1, y1), or None for the
                      whole image; the grid above starts at its top-left pixel.
     drop_index       1, 2, ... from the left when measured by measure_drops, else None.
+    liquid           the liquid whose density and surface tension the method used; None when it uses
+                     neither (circle and polynomial).
     """
 
     source: str
@@ -232,12 +271,24 @@ class Measurement:
     image_step: int = 1
     roi: Roi | None = None
     drop_index: int | None = None
+    liquid: Liquid | None = None
 
-    def to_image(self, xy: tuple[float, float]) -> tuple[float, float]:
-        """A point of the measurement grid in the image file's own pixel coordinates."""
-        k = self.image_step
+    @property
+    def grid(self) -> Grid:
+        """The grid of pixels silhouette, baseline and profile are on."""
         x0, y0 = (self.roi[0], self.roi[1]) if self.roi is not None else (0, 0)
-        return (x0 + (xy[0] + 0.5) * k - 0.5, y0 + (xy[1] + 0.5) * k - 0.5)
+        return Grid(x0, y0, self.image_step)
+
+    @property
+    def all_flags(self) -> tuple[str, ...]:
+        """flags, then each side's flags prefixed with the side ("left:poor_fit")."""
+        side_flags = (f"{r.side}:{flag}" for r in (self.left, self.right) if r is not None for flag in r.flags)
+        return (*self.flags, *side_flags)
+
+    @property
+    def warnings(self) -> tuple[str, ...]:
+        """The reasons to doubt the measurement: all_flags without the INFORMATIONAL_FLAGS."""
+        return tuple(f for f in self.all_flags if f.split(":")[-1] not in INFORMATIONAL_FLAGS)
 
     @property
     def baseline(self) -> Baseline:

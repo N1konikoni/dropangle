@@ -33,9 +33,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 from dropangle.api import Failure, expand_paths, measure_many  # noqa: E402
+from dropangle.baseline import fit_baseline  # noqa: E402
 from dropangle.fitting import CIRCLE_WINDOW, fit_side  # noqa: E402
 from dropangle.imageio import read_gray  # noqa: E402
-from dropangle.silhouette import find_silhouette, fit_baseline, make_profile  # noqa: E402
+from dropangle.profile import make_profile  # noqa: E402
+from dropangle.scene import View  # noqa: E402
+from dropangle.silhouette import find_silhouette  # noqa: E402
 from dropangle.types import MeasurementError, MethodChoice, Profile  # noqa: E402
 
 IMAGES = HERE / "images"
@@ -197,8 +200,9 @@ def _profiles(images: Path, names: list[str]) -> dict[str, Profile]:
     out = {}
     for name in names:
         gray = read_gray(images / f"{name}.png")
-        silhouette = find_silhouette(gray)
-        out[name] = make_profile(silhouette, fit_baseline(gray, silhouette))
+        view = View(gray)
+        silhouette = find_silhouette(view)
+        out[name] = make_profile(silhouette, fit_baseline(view, silhouette))
     return out
 
 

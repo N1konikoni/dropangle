@@ -5,7 +5,7 @@ title: dropangle
 abstract: "Contact angles of sessile drops from side-view images, in batches, with stated accuracy."
 authors:
   - alias: N1konikoni
-version: "0.2.1"
+version: "0.3.0"
 license: MIT
 repository-code: "https://github.com/N1konikoni/dropangle"
 keywords:

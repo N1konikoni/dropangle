@@ -11,8 +11,11 @@ import pytest
 from conftest import IMAGES, REPO
 from scipy import ndimage as ndi
 
+from dropangle.baseline import FLAGS, fit_baseline
 from dropangle.imageio import read_gray
-from dropangle.silhouette import FLAGS, find_silhouette, fit_baseline, make_profile, surroundings
+from dropangle.profile import make_profile
+from dropangle.scene import View
+from dropangle.silhouette import find_silhouette
 from dropangle.types import Baseline, MeasurementError, Profile, Silhouette
 
 sys.path.insert(0, str(REPO / "tools"))
@@ -79,8 +82,8 @@ def render_cap(angle_deg: float, *, tilt_deg: float = 0.0, half_base: float | No
 
 
 def measure_stage(image: np.ndarray) -> Profile:
-    silhouette = find_silhouette(image)
-    return make_profile(silhouette, fit_baseline(image, silhouette))
+    silhouette = find_silhouette(View(image))
+    return make_profile(silhouette, fit_baseline(View(image), silhouette))
 
 
 def contact_point(profile: Profile, side: str) -> np.ndarray:
@@ -136,8 +139,9 @@ def test_baseline_with_and_without_mirror_reflection(angle, blur, reflection):
     pixels, truth = synth.render(synth.Scene(angle, width_px=360.0 if angle < 140 else 260.0, tilt_deg=2.0,
                                              reflection=reflection, blur_px=blur))
     image = pixels / 255.0
-    silhouette = find_silhouette(image)
-    baseline = fit_baseline(image, silhouette)
+    view = View(image)
+    silhouette = find_silhouette(view)
+    baseline = fit_baseline(view, silhouette)
     heights = baseline.to_local(np.array([truth.left_xy, truth.right_xy]))[:, 1]
     assert np.abs(heights).max() <= 0.3
     assert baseline.tilt_deg == pytest.approx(truth.tilt_deg, abs=0.1)
@@ -155,8 +159,9 @@ def test_reflection_as_dark_as_the_drop_is_cut_at_the_mirror_plane(angle):
 @pytest.mark.parametrize("angle, tilt", [(150, 0.0), (120, 2.0), (150, -3.0)])
 def test_overhanging_drop_in_a_dim_glow_meets_the_substrate_at_the_gap_tips(angle, tilt):
     cap = render_cap(angle, tilt_deg=tilt, glow=(30.0, 0.4))
-    silhouette = find_silhouette(cap.image)
-    baseline = fit_baseline(cap.image, silhouette)
+    view = View(cap.image)
+    silhouette = find_silhouette(view)
+    baseline = fit_baseline(view, silhouette)
     assert np.abs(baseline.to_local(cap.contacts)[:, 1]).max() <= 1.5
     assert baseline.tilt_deg == pytest.approx(tilt, abs=0.2)
 
@@ -167,32 +172,33 @@ def test_overhanging_drop_in_a_dim_glow_meets_the_substrate_at_the_gap_tips(angl
     ({"angle": 150, "glow": (30.0, 0.4)}, ("baseline_from_gap_tips",)),
     ({"angle": 120, "mirror_gap": 8.0}, ("baseline_from_mirror_plane",)),
 ])
-def test_silhouette_flags(scene, flags):
+def test_the_baseline_notes_how_it_was_found(scene, flags):
     scene = dict(scene)
-    silhouette = find_silhouette(render_cap(scene.pop("angle", 60), **scene).image)
-    assert silhouette.flags == flags
-    assert all(flag in FLAGS for flag in silhouette.flags)
+    image = render_cap(scene.pop("angle", 60), **scene).image
+    silhouette = find_silhouette(View(image))
+    assert silhouette.flags == () and fit_baseline(View(image), silhouette).flags == flags
+    assert all(flag in FLAGS for flag in flags)
 
 
 def test_clean_image_keeps_one_pixel_of_baseline_height_uncertainty():
     cap = render_cap(90, tilt_deg=3.0)
-    assert fit_baseline(cap.image, find_silhouette(cap.image)).height_sd_px == 1.0
+    assert fit_baseline(View(cap.image), find_silhouette(View(cap.image))).height_sd_px == 1.0
 
 
 @pytest.mark.parametrize("angle, floor", [(60, 0.25), (90, 0.25), (60, 0.4)])
 def test_baseline_height_uncertainty_covers_the_line_under_a_glow(angle, floor):
     cap = render_cap(angle, glow=(30.0, floor))
-    baseline = fit_baseline(cap.image, find_silhouette(cap.image))
+    baseline = fit_baseline(View(cap.image), find_silhouette(View(cap.image)))
     assert np.abs(baseline.to_local(cap.contacts)[:, 1]).max() <= 2.0 * baseline.height_sd_px
 
 
 def test_needle_into_the_drop_is_left_out():
     plain = measure_stage(render_cap(90).image)
     image = render_cap(90, needle=(16.0, 12.0, 0.0)).image
-    silhouette = find_silhouette(image)
+    silhouette = find_silhouette(View(image))
     steps = np.hypot(*np.diff(silhouette.outline, axis=0).T)
     assert steps.max() >= 16.0
-    profile = make_profile(silhouette, fit_baseline(image, silhouette))
+    profile = make_profile(silhouette, fit_baseline(View(image), silhouette))
     assert profile.baseline.tilt_deg == pytest.approx(plain.baseline.tilt_deg, abs=0.05)
     for side in ("left", "right"):
         assert np.hypot(*(contact_point(profile, side) - contact_point(plain, side))) <= 0.2
@@ -214,22 +220,22 @@ def test_needle_width_is_subpixel(width, depth, blur):
     image = render_cap(90, needle=(width, depth, 0.0), supersample=8).image
     if blur:
         image = ndi.gaussian_filter(image, blur)
-    assert find_silhouette(image).needle_width_px == pytest.approx(width, abs=0.3)
+    assert find_silhouette(View(image)).needle_width_px == pytest.approx(width, abs=0.3)
 
 
 @pytest.mark.parametrize("tilt", [-8.0, 5.0])
 def test_tilted_needle_width_is_measured_across_it(tilt):
     image = render_cap(90, needle=(30.0, 10.0, tilt), supersample=8).image
-    assert find_silhouette(image).needle_width_px == pytest.approx(30.0, abs=0.3)
+    assert find_silhouette(View(image)).needle_width_px == pytest.approx(30.0, abs=0.3)
 
 
 def test_no_needle_width_without_a_needle():
-    assert find_silhouette(render_cap(60).image).needle_width_px is None
+    assert find_silhouette(View(render_cap(60).image)).needle_width_px is None
 
 
 def test_light_drop_on_dark_background_is_refused():
     with pytest.raises(MeasurementError, match="light on a dark background"):
-        find_silhouette(1.0 - render_cap(60).image)
+        find_silhouette(View(1.0 - render_cap(60).image))
 
 
 @pytest.mark.parametrize("edit, message", [
@@ -256,7 +262,7 @@ def test_clear_errors(edit, message):
     elif edit == "blank":
         image = np.full((200, 300), 0.5)
     with pytest.raises(MeasurementError, match=message):
-        find_silhouette(image)
+        find_silhouette(View(image))
 
 
 def beside_a_cut_drop(cut: float, whole: float) -> np.ndarray:
@@ -268,18 +274,18 @@ def beside_a_cut_drop(cut: float, whole: float) -> np.ndarray:
 
 def test_a_small_object_beside_a_cut_drop_is_not_taken_for_the_drop():
     with pytest.raises(MeasurementError, match="no complete drop found: .* touches the left image border"):
-        find_silhouette(beside_a_cut_drop(200.0, 40.0))
+        find_silhouette(View(beside_a_cut_drop(200.0, 40.0)))
 
 
 def test_a_whole_drop_beside_a_larger_cut_one_says_so():
-    assert "larger_drop_cut" in find_silhouette(beside_a_cut_drop(200.0, 90.0)).flags
-    assert find_silhouette(beside_a_cut_drop(100.0, 90.0)).flags == ()
+    assert "larger_drop_cut" in find_silhouette(View(beside_a_cut_drop(200.0, 90.0))).flags
+    assert find_silhouette(View(beside_a_cut_drop(100.0, 90.0))).flags == ()
 
 
 def test_the_dark_frame_beside_a_drop_is_no_cut_drop():
     image = render_cap(70, half_base=40.0, contact=(250.0, 330.0)).image.copy()
     image[:, 560:] = 0.08
-    assert find_silhouette(image).flags == ()
+    assert find_silhouette(View(image)).flags == ()
 
 
 BENCHMARK = sorted(IMAGES.glob("*.png"))
@@ -290,8 +296,8 @@ def benchmark_profiles() -> dict[str, tuple[Silhouette, Profile]]:
     measured = {}
     for path in BENCHMARK:
         image = read_gray(path)
-        silhouette = find_silhouette(image)
-        measured[path.name] = silhouette, make_profile(silhouette, fit_baseline(image, silhouette))
+        silhouette = find_silhouette(View(image))
+        measured[path.name] = silhouette, make_profile(silhouette, fit_baseline(View(image), silhouette))
     return measured
 
 
@@ -327,11 +333,11 @@ def test_large_foot_rule(foot, flagged):
 
 def test_given_levels_place_the_outline():
     cap = render_cap(60)
-    own = find_silhouette(cap.image)
-    whole = surroundings(cap.image)
+    own = find_silhouette(View(cap.image))
+    whole = View(cap.image).surroundings()
     assert own.level == whole.level
-    assert find_silhouette(cap.image, around=whole).outline.tolist() == own.outline.tolist()
-    lower = find_silhouette(cap.image, around=replace(whole, level=whole.level - 0.2))
+    assert find_silhouette(View(cap.image, whole)).outline.tolist() == own.outline.tolist()
+    lower = find_silhouette(View(cap.image, replace(whole, level=whole.level - 0.2)))
     assert lower.level == whole.level - 0.2
     inward = lower.outline[:, 1].min() - own.outline[:, 1].min()
     assert 0.1 < inward < 2.0, "a darker level puts the apex lower, inside the drop"
@@ -340,8 +346,8 @@ def test_given_levels_place_the_outline():
 def test_a_given_substrate_line_replaces_the_rough_one():
     cap = render_cap(20, half_base=300.0)
     with pytest.raises(MeasurementError, match="no substrate edge found"):
-        find_silhouette(cap.image)
-    silhouette = find_silhouette(cap.image, substrate_line=cap.line)
+        find_silhouette(View(cap.image))
+    silhouette = find_silhouette(View(cap.image), substrate_line=cap.line)
     assert silhouette.flags == ()
     sh = cap.line.to_local(silhouette.outline)
     assert sh[:, 1].max() == pytest.approx(cap.height_px, abs=1.0)
@@ -350,7 +356,7 @@ def test_a_given_substrate_line_replaces_the_rough_one():
 
 def test_under_a_dark_band_the_outline_ends_at_its_top():
     cap = render_cap(120, glow=(30.0, 0.25))
-    silhouette = find_silhouette(cap.image, substrate_line=cap.line)
+    silhouette = find_silhouette(View(cap.image), substrate_line=cap.line)
     assert silhouette.flags == ()
     profile = make_profile(silhouette, cap.line)
     for side in ("left", "right"):

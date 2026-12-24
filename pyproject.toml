@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dropangle"
-version = "0.2.1"
+version = "0.3.0"
 description = "Contact angles of sessile drops from side-view images, in batches, with stated accuracy."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,6 +21,8 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Image Processing",
     "Topic :: Scientific/Engineering :: Physics",
 ]
@@ -39,6 +41,9 @@ dropangle = "dropangle.cli:main"
 
 [tool.setuptools]
 packages = ["dropangle"]
+
+[tool.setuptools.package-data]
+dropangle = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

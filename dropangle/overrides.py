@@ -22,12 +22,12 @@ import math
 import numbers
 import os
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from .imageio import MIN_SIZE_PX
-from .silhouette import MAX_TILT_DEG
+from .scene import MAX_TILT_DEG
 from .types import BaselinePoints, Roi
 
 COLUMNS = ("image", "roi_x0", "roi_y0", "roi_x1", "roi_y1", "baseline_xa", "baseline_ya", "baseline_xb",
@@ -69,7 +69,7 @@ def check_baseline(baseline: object) -> BaselinePoints | None:
     """baseline as ((xa, ya), (xb, yb)) of floats, or None for None.
 
     Raises ValueError unless it holds two points of finite numbers at least MIN_BASELINE_SPAN_PX
-    apart on a line tilted at most silhouette.MAX_TILT_DEG.
+    apart on a line tilted at most scene.MAX_TILT_DEG.
     """
     if baseline is None:
         return None
@@ -137,8 +137,9 @@ def _read_rows(path: str | os.PathLike[str]) -> dict[Path, tuple[str, Override]]
     missing = [c for c in COLUMNS if c not in names]
     unknown = [h for h in names if h not in COLUMNS]
     if missing or unknown or len(names) != len(COLUMNS):
-        problem = "; ".join(filter(None, (missing and f"missing {', '.join(missing)}",
-                                          unknown and f"unknown {', '.join(unknown)}")))
+        problem = "its cells are separated by semicolons, save it with commas" if any(";" in h for h in names) else (
+            "; ".join(filter(None, (missing and f"missing {', '.join(missing)}",
+                                    unknown and f"unknown {', '.join(unknown)}"))))
         raise ValueError(f"{path}, line 1: the header must name the columns {','.join(COLUMNS)}"
                          f"{f' ({problem})' if problem else ' once each'}")
     rows: dict[Path, tuple[str, Override]] = {}
@@ -207,7 +208,7 @@ def write_override(path: str | os.PathLike[str], image: str | os.PathLike[str], 
         with open(target, "r+b"):  # os.replace asks only for the folder's permission
             pass
     temporary = target.with_name(target.name + ".tmp")
-    with open(temporary, "w", newline="", encoding="utf-8") as fh:
+    with open(temporary, "w", newline="", encoding=csv_encoding(cell for cell, _ in rows.values())) as fh:
         writer = csv.writer(fh)
         writer.writerow(COLUMNS)
         for cell, override in rows.values():
@@ -215,6 +216,12 @@ def write_override(path: str | os.PathLike[str], image: str | os.PathLike[str], 
     if exists:
         shutil.copymode(target, temporary)
     os.replace(temporary, target)
+
+
+def csv_encoding(names: Iterable[str]) -> str:
+    """The encoding to write a CSV with these file names in: UTF-8, with a byte order mark when a name is not
+    plain ASCII, as Excel takes the file for another encoding without it."""
+    return "utf-8" if all(name.isascii() for name in names) else "utf-8-sig"
 
 
 def _path_cell(image: str | os.PathLike[str], folder: Path) -> str:

@@ -6,7 +6,16 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from dropangle.imageio import MIN_SIZE_PX, as_gray, downsample, image_step, read_gray
+from dropangle.imageio import (
+    MIN_SIZE_PX,
+    as_gray,
+    downsample,
+    find_images,
+    image_step,
+    is_overlay,
+    read_folder,
+    read_gray,
+)
 from dropangle.types import MeasurementError
 
 LUMA = np.array([0.299, 0.587, 0.114])
@@ -165,3 +174,85 @@ def test_as_gray_clips_the_round_off_of_an_interpolation():
 def test_as_gray_rejects(image, message):
     with pytest.raises(MeasurementError, match=message):
         as_gray(image)
+
+
+def _figure(path, **savefig):
+    """A picture that matplotlib saves, as dropangle 0.2 saved its overlays."""
+    from matplotlib.figure import Figure
+
+    Figure(figsize=(1.0, 1.0), dpi=100).savefig(path, **savefig)
+    return path
+
+
+def _photo(path):
+    Image.fromarray(np.full((70, 90), 200, np.uint8)).save(path)
+    return path
+
+
+def test_only_overlays_of_dropangle_are_known_as_overlays(tmp_path):
+    marked = {"metadata": {"dropangle": "overlay"}}
+    for name in ("a_overlay.png", "renamed.png", "B.PNG"):
+        assert is_overlay(_figure(tmp_path / name, **marked)), name
+    for name in ("old_overlay.png", "old_overlay-2.png", "old_drop1_overlay.png"):
+        assert is_overlay(_figure(tmp_path / name)), "as dropangle 0.2 wrote them"
+        assert not is_overlay(_photo(tmp_path / f"photo_{name}")), "a photo that happens to have such a name"
+    assert not is_overlay(_figure(tmp_path / "plot.png")), "another picture from matplotlib"
+    (tmp_path / "broken_overlay.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    _photo(tmp_path / "a_overlay.jpg")
+    for name in ("broken_overlay.png", "a_overlay.jpg", "missing_overlay.png"):
+        assert not is_overlay(tmp_path / name)
+
+
+def test_read_folder_sorts_out_what_can_be_measured(tmp_path):
+    for name in ("b.png", "a.TIF"):
+        (tmp_path / name).write_bytes(b"")
+    for name in ("c.heic", "d.WEBP", "e.dng", "f.mov"):
+        (tmp_path / name).write_bytes(b"")
+    for name in (".hidden.heic", "._b.png", ".DS_Store", "Thumbs.db", "r.csv", "notes.txt", "r.xlsx", "none"):
+        (tmp_path / name).write_bytes(b"")
+    (tmp_path / "B.HEIC").write_bytes(b"")
+    _figure(tmp_path / "b_overlay.png")
+    folders = {"day1": "x.jpg", "day2": "x.heic", "empty": None, "tables": "r.csv", "hidden": ".x.png"}
+    for name, inside in folders.items():
+        (tmp_path / name).mkdir()
+        if inside:
+            (tmp_path / name / inside).write_bytes(b"")
+    (tmp_path / "week" / "day3").mkdir(parents=True)
+    (tmp_path / "overlays").mkdir()
+    _figure(tmp_path / "overlays" / "b_overlay.png")
+    found = read_folder(tmp_path)
+    assert [[p.name for p in kind] for kind in found] == [
+        ["a.TIF", "b.png"], ["b_overlay.png"], ["c.heic", "d.WEBP", "e.dng", "f.mov"], ["day1", "day2", "week"]]
+
+
+def test_find_images_takes_files_as_named_and_folders_apart(tmp_path):
+    (tmp_path / "sub").mkdir()
+    photo, marked = _photo(tmp_path / "z.png"), _figure(tmp_path / "m.png", metadata={"dropangle": "overlay"})
+    inside, notes = _photo(tmp_path / "sub" / "a.png"), tmp_path / "notes.txt"
+    notes.write_text("x")
+    found = find_images([str(photo), str(marked), str(tmp_path / "sub"), str(notes)])
+    assert found == ([photo, inside, notes], [marked], [], [])
+    assert found.left_out() == "not measured: 1 overlay picture (m.png)"
+    assert find_images([photo]).left_out() == ""
+
+
+def test_find_images_says_why_there_are_none(tmp_path):
+    (tmp_path / "day").mkdir()
+    with pytest.raises(ValueError, match="^no images found in .*day$"):
+        find_images([tmp_path / "day"])
+    _photo(tmp_path / "day" / "a.png")
+    with pytest.raises(ValueError, match=r"; not measured: 1 subfolder \(day\): name a folder to measure its images$"):
+        find_images([tmp_path])
+    (tmp_path / "a.webp").write_bytes(b"")
+    with pytest.raises(ValueError, match=r"1 photo or video in a format dropangle does not read \(a.webp\): save as "
+                                         r"JPEG or PNG first; 1 subfolder"):
+        find_images([tmp_path])
+
+
+def test_a_subfolder_that_is_named_too_is_not_reported_as_left_out(tmp_path):
+    (tmp_path / "day2").mkdir()
+    for name in ("a.png", "day2/b.png"):
+        Image.fromarray(np.zeros((80, 80), np.uint8)).save(tmp_path / name)
+    assert "1 subfolder (day2)" in find_images([tmp_path]).left_out()
+    found = find_images([tmp_path, tmp_path / "day2"])
+    assert found.left_out() == "" and [p.name for p in found.images] == ["a.png", "b.png"]

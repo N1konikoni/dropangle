@@ -1,10 +1,15 @@
-"""Reading images into gray float arrays."""
+"""Finding image files, and reading them into gray float arrays."""
 
 from __future__ import annotations
 
 import math
 import os
+import re
+import warnings
+from collections.abc import Iterable
+from itertools import chain
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -13,6 +18,17 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from .types import MeasurementError
 
 SUPPORTED_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
+HEIF_SUFFIXES = frozenset({".heic", ".heif", ".hif"})
+UNREAD_SUFFIXES = HEIF_SUFFIXES | frozenset(
+    ".avif .webp .gif .jfif .jpe .jp2 .jxl .dib .pgm .ppm .pnm .tga .psd "
+    ".dng .cr2 .cr3 .crw .nef .nrw .arw .sr2 .raf .orf .rw2 .pef .srw .x3f .raw "
+    ".mov .mp4 .m4v .avi .wmv .mkv .mpg .mpeg".split())
+"""Photos, camera raw files and videos that read_gray does not read, so that a folder's drops may be
+in them. Any other file in a folder of photos (a table, a text) is left out without a word."""
+OVERLAY_ENTRY = ("dropangle", "overlay")
+"""The PNG text entry (keyword, text) of the overlays that overlay.save writes."""
+NAMED = 3
+"""Found.left_out names this many files or folders of each kind and counts the rest."""
 MIN_SIZE_PX = 64
 WORK_MAX_PX = 1600
 """Images with a side longer than this are averaged over square pixel blocks before measuring, so
@@ -23,6 +39,138 @@ originals. Crop around the drop to keep its detail in a very large image."""
 ROUND_OFF = 1e-6
 """Float images may leave [0, 1] by this much: rotating or resizing one leaves values like 1 + 2e-16."""
 _LUMA = np.array([0.299, 0.587, 0.114])
+
+
+class Found(NamedTuple):
+    """The images to measure among some files and folders, and what was left out: overlays that dropangle
+    saved (is_overlay), photos and videos it does not read (UNREAD_SUFFIXES), and subfolders that hold
+    pictures."""
+
+    images: list[Path]
+    overlays: list[Path]
+    unread: list[Path]
+    folders: list[Path]
+
+    def left_out(self) -> str:
+        """What was not measured, counted, with a few names of each kind and what to do; "" for nothing."""
+        parts = []
+        if self.unread:
+            suffixes = {p.suffix.lower() for p in self.unread}
+            parts.append(f"{_count(self.unread, 'photo or video', 'photos or videos')} in a format dropangle does not "
+                         f"read {_names(self.unread)}: {how_to_convert(suffixes)}")
+        if self.overlays:
+            parts.append(f"{_count(self.overlays, 'overlay picture')} {_names(self.overlays)}")
+        if self.folders:
+            parts.append(f"{_count(self.folders, 'subfolder')} {_names(self.folders)}: name a folder to measure its "
+                         f"images")
+        return f"not measured: {'; '.join(parts)}" if parts else ""
+
+
+def _count(items: list[Path], one: str, more: str | None = None) -> str:
+    return f"1 {one}" if len(items) == 1 else f"{len(items)} {more or one + 's'}"
+
+
+def _names(items: list[Path]) -> str:
+    return f"({', '.join(p.name for p in items[:NAMED])}{', ...' if len(items) > NAMED else ''})"
+
+
+def how_to_convert(suffixes: Iterable[str]) -> str:
+    """What to do with photos of these file types, which read_gray does not read."""
+    macos = " (on macOS: sips -s format jpeg photo.heic --out photo.jpg)" if HEIF_SUFFIXES & set(suffixes) else ""
+    return f"save as JPEG or PNG first{macos}"
+
+
+def read_folder(folder: str | os.PathLike[str]) -> Found:
+    """What a folder holds, sorted by name. Hidden files are left out, and so are a photo or video beside
+    an image of the same name (a HEIC and the JPEG made from it, a camera's raw file and JPEG), and
+    subfolders without pictures, such as a folder of overlays. Raises OSError for a folder that
+    cannot be read."""
+    images, overlays, unread, folders = [], [], [], []
+    for path in sorted(Path(folder).iterdir()):
+        suffix = path.suffix.lower()
+        if path.name.startswith("."):
+            continue
+        if path.is_dir():
+            if _holds_pictures(path):
+                folders.append(path)
+        elif suffix in SUPPORTED_SUFFIXES and path.is_file():
+            (overlays if is_overlay(path) else images).append(path)
+        elif suffix in UNREAD_SUFFIXES:
+            unread.append(path)
+    read = {p.stem.casefold() for p in images}
+    return Found(images, overlays, [p for p in unread if p.stem.casefold() not in read], folders)
+
+
+def _holds_pictures(folder: Path) -> bool:
+    """Whether a folder holds a picture that is not an overlay, or a further folder, or cannot be read."""
+    try:
+        return any(p.is_dir() or p.suffix.lower() in UNREAD_SUFFIXES
+                   or p.suffix.lower() in SUPPORTED_SUFFIXES and not is_overlay(p)
+                   for p in folder.iterdir() if not p.name.startswith("."))
+    except OSError:
+        return True
+
+
+def find_images(paths: Iterable[str | os.PathLike[str]]) -> Found:
+    """The images among the paths of a command, in order: files as given, except overlays that dropangle
+    saved, which a wildcard (photos/*.png) names too, and for each folder those of read_folder.
+
+    Raises ValueError, saying what to do where possible, for a path that does not exist, a folder that
+    cannot be read, and when no image is left.
+    """
+    paths = [Path(p) for p in paths]
+    parts = []
+    for path in paths:
+        try:
+            if path.is_dir():
+                parts.append(read_folder(path))
+            elif path.exists():
+                parts.append(Found([], [path], [], []) if is_overlay(path) else Found([path], [], [], []))
+            else:
+                wildcard = "; name the folder to measure all its images" if set("*?") & set(str(path)) else ""
+                raise ValueError(f"no such file or folder: {path}{wildcard}")
+        except OSError as exc:
+            raise ValueError(f"cannot read {path}: {exc.strerror or exc}") from None
+    found = Found(*(list(chain(*kind)) for kind in zip(*parts, strict=True)))
+    named = {path.resolve() for path in paths}
+    found = found._replace(folders=[folder for folder in found.folders if folder.resolve() not in named])
+    if not found.images:
+        what = "; ".join(filter(None, (f"no images found in {', '.join(map(str, paths))}", found.left_out())))
+        raise ValueError(what)
+    return found
+
+
+def is_overlay(path: Path) -> bool:
+    """Whether a file is an overlay and not a photo to measure: it has OVERLAY_ENTRY, or both the name that
+    dropangle gives (NAME_overlay.png, NAME_overlay-2.png) and matplotlib's own entry, as the overlays of
+    dropangle 0.2 and those saved with plot(...).figure.savefig have. No camera writes that entry, so a
+    photo that happens to have such a name is none."""
+    entries = _png_entries(path)
+    named = re.fullmatch(r".+_overlay(-\d+)?", path.stem) is not None
+    return _has_entry(entries) or named and str(entries.get("Software", "")).startswith("Matplotlib")
+
+
+def has_overlay_entry(path: Path) -> bool:
+    """Whether overlay.save wrote the file, so that an overlay may replace it."""
+    return _has_entry(_png_entries(path))
+
+
+def _has_entry(entries: dict) -> bool:
+    keyword, text = OVERLAY_ENTRY
+    return entries.get(keyword) == text
+
+
+def _png_entries(path: Path) -> dict:
+    """The entries of a PNG file, from its head alone; none for any other file."""
+    if path.suffix.lower() != ".png":
+        return {}
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            with Image.open(path, formats=["PNG"]) as im:
+                return im.info
+    except Exception:
+        return {}
 
 
 def read_gray(path: str | os.PathLike[str]) -> NDArray[np.float64]:

@@ -12,7 +12,7 @@ as context, how far those programs, or another tool on the same images, are off 
 An image is a gross error when a side is more than GROSS_DEG off its exact angle, or the mean
 angle lies more than GROSS_DEG outside the range of the reference angles for the image; it is
 silent when dropangle raised no warning on it (any flag outside
-dropangle.results.INFORMATIONAL_FLAGS): a confident wrong answer. The flags table shows how often
+dropangle.types.INFORMATIONAL_FLAGS): a confident wrong answer. The flags table shows how often
 each flag is raised on gross errors and on results within CLOSE_DEG of the reference, i.e.
 whether it separates them. Categories in
 OUT_OF_SCOPE are reported apart from the rest. A pixel scale is passed when the dataset gives
@@ -46,8 +46,8 @@ sys.path[:0] = [str(HERE.parent.parent), str(HERE)]
 import fetch  # noqa: E402
 
 from dropangle import LIQUIDS, WATER, Liquid, MeasurementError, measure  # noqa: E402
-from dropangle.api import API_METHODS, validate_options  # noqa: E402
-from dropangle.results import INFORMATIONAL_FLAGS, all_flags  # noqa: E402
+from dropangle.api import check_options  # noqa: E402
+from dropangle.types import INFORMATIONAL_FLAGS, METHOD_CHOICES  # noqa: E402
 
 RESULTS = HERE / "results"
 GROSS_DEG = 10.0
@@ -367,7 +367,7 @@ def _scale_options(case: Case) -> tuple[dict[str, float], str]:
 def measure_case(case: Case, method: str, use_scale: bool) -> Outcome:
     options, scale_from = _scale_options(case) if use_scale else ({}, "")
     try:
-        validate_options(method, **options)
+        check_options(method, **options)
     except ValueError as exc:
         return Outcome(case, "skipped", str(exc))
     try:
@@ -380,7 +380,7 @@ def measure_case(case: Case, method: str, use_scale: bool) -> Outcome:
     return Outcome(case, "ok" if all(sides) else "one side",
                    left=m.left.angle_deg if m.left else math.nan, right=m.right.angle_deg if m.right else math.nan,
                    mean=m.mean_deg, uncertainty=tuple(s.uncertainty_deg if s else math.nan for s in sides),
-                   flags=all_flags(m), scale_px_per_mm=m.scale_px_per_mm, scale_from=scale_from,
+                   flags=m.all_flags, scale_px_per_mm=m.scale_px_per_mm, scale_from=scale_from,
                    volume_ul=m.volume_ul)
 
 
@@ -632,8 +632,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compare dropangle with the public datasets' reference angles.")
     parser.add_argument("datasets", nargs="*", metavar="dataset",
                         help=f"any of {', '.join(catalog)}; default all fetched")
-    parser.add_argument("--method", nargs="+", default=[API_METHODS[0]], choices=API_METHODS,
-                        help=f"default {API_METHODS[0]}, dropangle's default")
+    parser.add_argument("--method", nargs="+", default=[METHOD_CHOICES[0]], choices=METHOD_CHOICES,
+                        help=f"default {METHOD_CHOICES[0]}, dropangle's default")
     parser.add_argument("--scale", choices=("dataset", "none", "both"), default="dataset",
                         help="pass the pixel scale a dataset gives or implies (default), none, or run both ways")
     parser.add_argument("--data", type=Path, default=fetch.DATA,

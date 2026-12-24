@@ -9,7 +9,6 @@ from test_silhouette import BACKGROUND, Cap, render_cap
 
 from dropangle.api import Failure, measure, measure_drops
 from dropangle.imageio import read_gray
-from dropangle.results import warnings
 from dropangle.types import Measurement, MeasurementError
 
 LEFT, TOP, RIGHT, BOTTOM = 300, 60, 701, 420
@@ -27,7 +26,7 @@ def _same(part: Measurement, whole: Measurement) -> None:
     for a, b in ((part.left, whole.left), (part.right, whole.right)):
         assert a.angle_deg == pytest.approx(b.angle_deg, abs=0.05)
         assert a.uncertainty_deg == pytest.approx(b.uncertainty_deg, abs=0.05)
-        assert part.to_image(a.contact_xy) == pytest.approx(b.contact_xy, abs=0.2)
+        assert a.contact_xy == pytest.approx(b.contact_xy, abs=0.2)
 
 
 def test_the_gap_tips_are_found_at_the_gray_levels_of_the_whole_image():
@@ -58,7 +57,7 @@ def test_a_region_does_not_hide_a_substrate_edge_that_fades_beyond_it():
     far = np.abs(np.arange(1000) - 500) > 205
     image[:, far] = faded[:, far]
     whole = measure(image, method="circle")
-    assert warnings(whole) == ("left:uncertain", "right:uncertain")
+    assert whole.warnings == ("left:uncertain", "right:uncertain")
     _same(measure(image, method="circle", roi=(295, 100, 706, BOTTOM)), whole)
 
 
@@ -119,9 +118,9 @@ def test_a_region_too_narrow_for_the_baseline_is_flagged():
     whole = measure(path, method="circle")
     x0, x1 = int(whole.left.contact_xy[0]), int(whole.right.contact_xy[0])
     narrow = measure(path, method="circle", roi=(x0 - 40, 300, x1 + 41, 800))
-    assert "roi_cuts_substrate" in warnings(narrow)
+    assert "roi_cuts_substrate" in narrow.warnings
     wide = measure(path, method="circle", roi=(x0 - 80, 300, x1 + 81, 800))
-    assert warnings(wide) == warnings(whole)
+    assert wide.warnings == whole.warnings
 
 
 def test_a_substrate_line_that_only_the_region_shows_is_flagged():
@@ -130,7 +129,7 @@ def test_a_substrate_line_that_only_the_region_shows_is_flagged():
     image[330:400, :300] = image[330:400, 700:] = BACKGROUND
     m = measure(image, method="circle", roi=(320, 150, 680, 370))
     assert m.left.angle_deg == pytest.approx(60.0, abs=0.5) and m.right.angle_deg == pytest.approx(60.0, abs=0.5)
-    assert "roi_moves_baseline" in warnings(m)
+    assert "roi_moves_baseline" in m.warnings
 
 
 def test_a_drop_near_the_image_border_stays_flagged_in_a_region():
@@ -161,7 +160,7 @@ def test_the_dark_frame_in_a_region_is_no_cut_drop():
     image = _cap(60, 50.0).image.copy()
     image[:, 700:] = 0.08
     m = measure(image, method="circle", roi=(300, 60, 900, 460))
-    assert m.left.angle_deg == pytest.approx(60.0, abs=0.6) and warnings(m) == ()
+    assert m.left.angle_deg == pytest.approx(60.0, abs=0.6) and m.warnings == ()
 
 
 def test_a_baseline_from_one_side_only_is_flagged():
@@ -169,7 +168,7 @@ def test_a_baseline_from_one_side_only_is_flagged():
     image = _cap(60, 100.0).image.copy()
     image[:, 605:] = BACKGROUND
     m = measure(image, method="circle")
-    assert np.isnan(m.baseline.side_gap_px) and "baseline_one_side" in warnings(m)
+    assert np.isnan(m.baseline.side_gap_px) and "baseline_one_side" in m.warnings
     given = measure(image, method="circle", baseline=((300.0, 330.0), (600.0, 330.0)))
     assert "baseline_one_side" not in given.flags
 
@@ -182,3 +181,11 @@ def test_a_given_baseline_off_the_edge_is_covered_or_flagged(angle, half_base, o
     m = measure(_cap(angle, half_base).image, method="circle", baseline=((350.0, 330.0 + off), (650.0, 330.0 + off)))
     for side in (m.left, m.right):
         assert "baseline_off_edge" in m.flags or abs(side.angle_deg - angle) <= max(1.0, 1.1 * side.uncertainty_deg)
+
+
+def test_a_drop_in_a_groove_is_measured_in_a_region_on_a_given_baseline():
+    """The substrate line of the whole image runs along the walls, above the drop, so no edge checks the line."""
+    image = _cap(60, 60.0).image.copy()
+    image[200:, :330] = image[200:, 700:] = 0.1
+    m = measure(image, method="circle", roi=(335, 100, 695, 470), baseline=((400, 330), (600, 330)))
+    assert m.left.angle_deg == pytest.approx(60.0, abs=0.6) and m.right.angle_deg == pytest.approx(60.0, abs=0.6)

@@ -7,7 +7,7 @@ The targets are what the code achieved when they were last set, rounded up: they
 regressions and claim nothing more. In scope, no image may be a silent gross error (a side more
 than 10 degrees off the exact angle, or a mean angle more than 10 degrees outside the reference
 angles, without a warning flag) and none may crash, apart from the KNOWN_SILENT images, each with
-its reason. Every flag is a warning except dropangle.results.INFORMATIONAL_FLAGS.
+its reason. Every flag is a warning except dropangle.types.INFORMATIONAL_FLAGS.
 """
 
 from __future__ import annotations

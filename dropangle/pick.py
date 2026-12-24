@@ -23,11 +23,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from .api import expand_paths, measure
-from .imageio import SUPPORTED_SUFFIXES, read_gray
-from .overlay import BASELINE_COLOR
+from .api import measure
+from .imageio import SUPPORTED_SUFFIXES, UNREAD_SUFFIXES, find_images, how_to_convert, read_gray
+from .overlay import BASELINE_COLOR, show_text
 from .overrides import Override, check_baseline, check_roi, match_overrides, read_overrides, write_override
-from .results import warnings
 from .types import BaselinePoints, Measurement, MeasurementError, Roi
 
 if TYPE_CHECKING:
@@ -55,6 +54,10 @@ BASELINE_DECIMALS = 1
 baseline it is given, so that the CSV stays readable."""
 ROI_COLOR = "#ffd23f"
 ERROR_COLOR = "#b3261e"
+NOT_TEXT_SUFFIXES = frozenset(
+    ".xlsx .xls .xlsm .xlsb .xltx .ods .numbers .docx .doc .odt .pages .pdf .pptx .ppt .odp .zip .gz .bz2 .xz .7z .rar "
+    ".parquet .feather .h5 .hdf5 .mat .npy .npz .pkl .pickle .db .sqlite .mdb .accdb .sav .opj .opju".split())
+"""Spreadsheets, documents, archives and data files that hold no plain text, and so no CSV."""
 FIGURE_IN = (12.0, 8.0)
 _ALONE = (0.05, 0.14, 0.92, 0.78)
 _LEFT = (0.05, 0.14, 0.44, 0.78)
@@ -276,7 +279,7 @@ class PickSession:
 
 def _angles(m: Measurement) -> str:
     sides = [f"{r.side} {r.angle_deg:.2f}° ± {r.uncertainty_deg:.2f}°" for r in (m.left, m.right) if r is not None]
-    found = warnings(m)
+    found = m.warnings
     return (f"measured: {', '.join(sides)}, mean {m.mean_deg:.2f}°; "
             + (f"warnings: {', '.join(found)}" if found else "no warnings"))
 
@@ -337,7 +340,7 @@ class PickWindow:
             self._line.set_data(ends, ya + (yb - ya) / (xb - xa) * (ends - xa))
         else:
             self._line.set_data([], [])
-        self.status.set_text(f"{s.describe()}\n{s.note}" if s.note else s.describe())
+        show_text(self.status, f"{s.describe()}\n{s.note}" if s.note else s.describe())
         self.status.set_color(ERROR_COLOR if s.note_is_error else "black")
         self._show_result()
         self.figure.canvas.draw_idle()
@@ -358,7 +361,7 @@ class PickWindow:
         (self._marks,) = ax.plot([], [], "o", ls="none", ms=6, mfc=BASELINE_COLOR, mec="white", mew=1.0)
         loaded = f"    row loaded from {s.overrides.name}" if s.loaded is not None else ""
         loaded += " by file name" if s.by_name else ""
-        self.title.set_text(f"{s.name}    image {s.index + 1} of {len(s.images)}, {width} x {height} px{loaded}")
+        show_text(self.title, f"{s.name}    image {s.index + 1} of {len(s.images)}, {width} x {height} px{loaded}")
         if (toolbar := self.figure.canvas.toolbar) is not None:
             toolbar.update()
         self._press = None
@@ -453,6 +456,17 @@ def add_pick_command(subparsers: argparse._SubParsersAction) -> argparse.Argumen
     return p
 
 
+def check_csv_name(option: str, path: Path) -> None:
+    """Raise ValueError when the CSV file that option names has the suffix of an image or of another file
+    that holds no text, which the program for that suffix would then refuse to open."""
+    suffix = path.suffix.lower()
+    if suffix in SUPPORTED_SUFFIXES or suffix in UNREAD_SUFFIXES:
+        raise ValueError(f"{option} must name a CSV file, not an image: {path}")
+    if suffix in NOT_TEXT_SUFFIXES:
+        raise ValueError(f"{option} must name a CSV file, not a {suffix} file: {path}; name it "
+                         f"{path.with_suffix('.csv')} (spreadsheet programs open CSV files)")
+
+
 def run_pick(args: argparse.Namespace) -> int:
     """Run dropangle pick with the arguments of add_pick_command.
 
@@ -460,16 +474,17 @@ def run_pick(args: argparse.Namespace) -> int:
     missing file, a file that is not an image, an overrides file that cannot be read, or when
     matplotlib cannot open a window (no display, or a non-interactive backend such as Agg).
     """
-    if missing := [p for p in args.paths if not Path(p).exists()]:
-        return _error(f"no such file or folder: {missing[0]}")
-    images = expand_paths(args.paths)
-    if not images:
-        return _error(f"no images found in {', '.join(map(str, args.paths))}")
-    if others := [p for p in images if p.suffix.lower() not in SUPPORTED_SUFFIXES]:
-        return _error(f"not an image file ({', '.join(SUPPORTED_SUFFIXES)}): {others[0]}")
     target = Path(args.overrides)
-    if target.suffix.lower() in SUPPORTED_SUFFIXES:
-        return _error(f"--overrides must name a CSV file, not an image: {target}")
+    try:
+        found = find_images(args.paths)
+        check_csv_name("--overrides", target)
+    except ValueError as exc:
+        return _error(str(exc))
+    images = found.images
+    if others := [p for p in images if p.suffix.lower() not in SUPPORTED_SUFFIXES]:
+        suffix = others[0].suffix.lower()
+        way = f"; {how_to_convert([suffix])}" if suffix in UNREAD_SUFFIXES else ""
+        return _error(f"not an image file ({', '.join(SUPPORTED_SUFFIXES)}): {others[0]}{way}")
     if not target.parent.is_dir():
         return _error(f"cannot write {target}: the folder {target.parent} does not exist")
     if target.exists():
@@ -493,6 +508,8 @@ def run_pick(args: argparse.Namespace) -> int:
         if figure.canvas.required_interactive_framework is None:
             pyplot.close(figure)
             return _error(_no_window(f"matplotlib's backend {matplotlib.get_backend()} cannot open one"))
+        if left_out := found.left_out():
+            print(f"dropangle: note: {left_out}", file=sys.stderr)
         session = PickSession(images, target)
         if not session.done:
             PickWindow(session, figure)

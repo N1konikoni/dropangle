@@ -431,6 +431,9 @@ def test_window_m_shows_the_overlay_beside_the_image(table):
     assert w.result_ax.get_visible() and w.ax.get_position().x1 < 0.5
     assert {"left-label", "right-label"} <= {t.get_gid() for t in w.result_ax.texts}
     assert "measured: left " in w.status.get_text()
+    contact = next(line for line in w.result_ax.lines if line.get_gid() == "left-contact")
+    assert np.column_stack(contact.get_data())[0] == pytest.approx(s.result.left.contact_xy, abs=1e-9)
+    assert list(w.result_ax.images[0].get_extent()) == [299.5, s.roi[2] - 0.5, s.roi[3] - 0.5, 299.5]
     _click(w.ax, (640, 900))
     assert s.result is None and not w.result_ax.get_visible() and w.ax.get_position().x1 > 0.6
 
@@ -458,12 +461,18 @@ def test_pick_argument_errors(tmp_path, images, table, capsys):
     notes = tmp_path / "notes.txt"
     notes.write_text("x")
     table.write_text("image,roi\n", encoding="utf-8")
+    heic = tmp_path / "phone" / "photo.heic"
+    heic.parent.mkdir()
+    heic.write_bytes(b"")
     for argv, message in (
         ((tmp_path / "missing.png",), "no such file or folder"),
         ((tmp_path / "missing.png", images[0]), "no such file or folder"),
         ((notes,), "not an image file"),
         ((tmp_path / "x",), "no such file or folder"),
         ((images[0], "--overrides", images[1]), "must name a CSV file, not an image"),
+        ((images[0], "--overrides", tmp_path / "o.xlsx"), "--overrides must name a CSV file, not a .xlsx file"),
+        ((heic,), "photo.heic; save as JPEG or PNG first (on macOS: sips"),
+        ((heic.parent,), "1 photo or video in a format dropangle does not read (photo.heic): save as JPEG or PNG"),
         ((images[0], "--overrides", tmp_path / "none" / "o.csv"), "does not exist"),
         ((images[0], "--overrides", table), "line 1: the header must name"),
         ((images[0], "--overrides", tmp_path), "cannot read the overrides file"),
@@ -503,14 +512,17 @@ def test_pick_runs_the_window_and_writes_the_rows(images, tmp_path, monkeypatch,
         _key(figure, "q")
 
     monkeypatch.setattr(pyplot, "show", show)
-    assert run_pick(_args(*images)) == 0
+    Figure().savefig(images[0].with_name("a_overlay.png"))
+    assert run_pick(_args(images[0].parent)) == 0
     assert during == {name: [k for k in keys if k not in KEYS] for name, keys in before.items()}
     assert during["keymap.save"] != before["keymap.save"] and _keymaps() == before
     assert pyplot.get_fignums() == []
     rows = _rows(tmp_path / "overrides.csv")
     assert list(rows) == ["img/a.png"] and rows["img/a.png"].roi == (10, 20, 151, 101)
     assert np.asarray(rows["img/a.png"].baseline) == pytest.approx(np.array([[20, 90], [140, 88]]), abs=0.2)
-    out = capsys.readouterr().out.splitlines()
+    captured = capsys.readouterr()
+    assert captured.err == "dropangle: note: not measured: 1 overlay picture (a_overlay.png)\n"
+    out = captured.out.splitlines()
     assert out[0].startswith("a.png: saved region 10 20 151 101, baseline (")
     assert out[1:] == ["b.png: skipped", "1 row written to overrides.csv, 1 skipped, 1 not done"]
 
@@ -525,3 +537,10 @@ def test_baseline_points_are_kept_to_a_tenth_of_a_pixel(images, table):
     s.click(20.04, 90.96)
     s.click(-0.04, 90)
     assert s.points[0] == (20.0, 91.0) and math.copysign(1.0, s.points[1][0]) == 1.0
+
+
+def test_window_shows_a_chinese_file_name(tmp_path, table, recwarn):
+    w = _window(PickSession([_image(tmp_path / "水滴.png")], table))
+    w.figure.canvas.draw()
+    assert "missing from" not in " ".join(str(warning.message) for warning in recwarn)
+    assert w.title.get_text().startswith(("水滴.png    image 1 of 1", "??.png    image 1 of 1"))

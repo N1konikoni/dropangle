@@ -1,51 +1,125 @@
-"""B9: every dropangle command and Python block in README.md runs as written, with its shown output."""
+"""B9: the README and the guides in docs/ are true: every dropangle command and Python block runs as
+written, with its shown output, and every link inside the repository leads to a file and a heading."""
 
 from __future__ import annotations
 
-import os
 import re
 import shlex
 import shutil
-import subprocess
-import sys
+from pathlib import Path
+from typing import NamedTuple
 
+import matplotlib
 import pytest
 from conftest import IMAGES, REPO
 
-README = (REPO / "README.md").read_text(encoding="utf-8")
-BLOCKS = re.findall(r"```(\w+)\n(.*?)```", README, flags=re.S)
-COMMANDS = [line[2:] for lang, body in BLOCKS if lang == "console"
-            for line in body.splitlines() if line.startswith("$ dropangle ")]
-PYTHON = [body for lang, body in BLOCKS if lang == "python"]
-SHOWN_OUTPUT = {BLOCKS[i][1]: BLOCKS[i + 1][1] for i in range(len(BLOCKS) - 1)
-                if BLOCKS[i][0] in ("python", "console") and BLOCKS[i + 1][0] == "text"}
+from dropangle.cli import main
+
+README = REPO / "README.md"
+GUIDES = [README, *sorted(p for p in (REPO / "docs").glob("*.md") if p.name != "SPEC.md")]
+PAGES = [*GUIDES, REPO / "CONTRIBUTING.md"]
+PHOTOS = ("al-8ul-2.png", "cfrp-4ul-3.png")
+"""The photos the README tells a reader to save in the folder photos."""
+NOT_RUN = ("$ python -m pip install ", "$ python benchmark/", "$ python -m pytest")
+"""How the commands start that the guides show but the tests do not run: they install dropangle, or
+download and measure the benchmark's datasets."""
+FENCED = re.compile(r"^```(\w*)\n(.*?)^```$", flags=re.S | re.M)
+IN_REPO = re.compile(r"https://(?:github\.com/N1konikoni/dropangle/blob|raw\.githubusercontent\.com/N1konikoni/dropangle)"
+                     r"/main/(.+)")
+
+
+class Block(NamedTuple):
+    """A code block of a page, and the output shown in the text block after it, if any."""
+
+    page: str
+    language: str
+    body: str
+    shown: str | None
+
+    @property
+    def name(self) -> str:
+        return f"{self.page}: {self.body.splitlines()[0]}"
+
+
+def _blocks(page: Path) -> list[Block]:
+    found = [m.groups() for m in FENCED.finditer(page.read_text(encoding="utf-8"))]
+    after = [*found[1:], ("", "")]
+    return [Block(page.name, language, body, following if kind == "text" else None)
+            for (language, body), (kind, following) in zip(found, after, strict=True)]
+
+
+BLOCKS = [block for page in GUIDES for block in _blocks(page)]
+CONSOLE = [b for b in BLOCKS if b.language == "console"]
+COMMANDS = [b for b in CONSOLE if b.body.startswith("$ dropangle ")]
+PYTHON = [b for b in BLOCKS if b.language == "python"]
 
 
 @pytest.fixture
 def workdir(tmp_path, monkeypatch):
-    shutil.copytree(IMAGES, tmp_path / "benchmark" / "images")
-    shutil.copytree(REPO / "docs" / "examples", tmp_path / "docs" / "examples")
+    """The folder of a reader who has saved the two photos in photos and the example files beside it."""
+    (tmp_path / "photos").mkdir()
+    for name in PHOTOS:
+        shutil.copy(IMAGES / name, tmp_path / "photos")
+    for path in (REPO / "docs" / "examples").iterdir():
+        shutil.copy(path, tmp_path)
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
 
-def test_readme_has_examples():
-    assert len(COMMANDS) >= 5 and len(PYTHON) >= 2 and len(SHOWN_OUTPUT) >= 3
+def test_every_block_is_checked():
+    """No example slips through: each is run below, listed in NOT_RUN, or compared with its file."""
+    assert len(COMMANDS) >= 10 and len(PYTHON) >= 5
+    for block in CONSOLE:
+        lines = block.body.splitlines()
+        assert len(lines) == 1 if block in COMMANDS else all(line.startswith(NOT_RUN) for line in lines)
+    texts = [b for b in BLOCKS if b.language == "text"]
+    assert len(texts) == sum(b.shown is not None for b in (*COMMANDS, *PYTHON))
+    assert {b.language for b in BLOCKS} <= {"console", "python", "text", "csv"}
+    example = (REPO / "docs" / "examples" / "overrides.csv").read_text(encoding="utf-8")
+    assert all(b.body == example for b in BLOCKS if b.language == "csv")
 
 
-@pytest.mark.parametrize("command", COMMANDS)
-def test_readme_commands(command, workdir):
-    argv = [sys.executable, "-m", "dropangle", *shlex.split(command)[1:]]
-    env = {**os.environ, "PYTHONPATH": str(REPO), "MPLBACKEND": "Agg"}
-    done = subprocess.run(argv, cwd=workdir, env=env, capture_output=True, text=True, timeout=600)
-    assert done.returncode == 0, done.stderr
-    block = next(body for lang, body in BLOCKS if lang == "console" and f"$ {command}\n" in body)
-    if block in SHOWN_OUTPUT:
-        assert done.stdout.rstrip() == SHOWN_OUTPUT[block].rstrip()
+@pytest.mark.parametrize("block", COMMANDS, ids=lambda b: b.name)
+def test_commands(block: Block, workdir, capsys):
+    argv = shlex.split(block.body.removeprefix("$ dropangle "))
+    if argv[0] == "pick":
+        matplotlib.use("Agg")
+        assert main(argv) == 2 and "needs a window" in capsys.readouterr().err
+        return
+    assert main(argv) == 0
+    printed = capsys.readouterr()
+    assert not printed.err
+    if block.shown is not None:
+        assert printed.out == block.shown
 
 
-@pytest.mark.parametrize("code", PYTHON)
-def test_readme_python_blocks(code, workdir, capsys):
-    exec(compile(code, "README.md", "exec"), {"__name__": "__readme__"})
-    if code in SHOWN_OUTPUT:
-        assert capsys.readouterr().out.rstrip() == SHOWN_OUTPUT[code].rstrip()
+@pytest.mark.parametrize("block", PYTHON, ids=lambda b: f"{b.page}: {b.body.count(chr(10))} lines")
+def test_python_blocks(block: Block, workdir, capsys):
+    exec(compile(block.body, block.page, "exec"), {"__name__": "__main__"})
+    assert capsys.readouterr().out == (block.shown or "")
+
+
+def _links(page: Path) -> list[str]:
+    text = re.sub(r"`[^`\n]*`", "", FENCED.sub("", page.read_text(encoding="utf-8")))
+    return re.findall(r"\]\(([^)\s]+)\)", text)
+
+
+def _anchors(page: Path) -> set[str]:
+    """The anchors GitHub gives the page's headings."""
+    headings = re.findall(r"^#+ (.+)$", FENCED.sub("", page.read_text(encoding="utf-8")), flags=re.M)
+    return {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in headings}
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.relative_to(REPO).as_posix())
+def test_links_inside_the_repository(page: Path):
+    links = _links(page)
+    assert links
+    for link in links:
+        inside = IN_REPO.fullmatch(link)
+        if inside is None and link.startswith("https://"):
+            continue
+        assert inside or page != README, f"{link}: PyPI shows the README too, where a relative link leads nowhere"
+        path, _, anchor = (inside[1] if inside else link).partition("#")
+        target = (REPO if inside else page.parent) / path if path else page
+        assert target.exists(), link
+        assert not anchor or anchor in _anchors(target), link

@@ -52,21 +52,29 @@ import itertools
 import math
 import os
 import re
+import reprlib
 import sys
-from collections.abc import Callable, Mapping, Sequence
+import warnings
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from numbers import Real
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import ndtri, stdtrit
 
-from .results import INFORMATIONAL_FLAGS
+from .types import INFORMATIONAL_FLAGS
+
+__all__ = ["PROBE_LIQUIDS", "SFE_METHODS", "Angle", "AngleValue", "LiquidAngle", "ProbeLiquid", "SfeMethod",
+           "SurfaceEnergy", "read_angles", "surface_energy"]
 
 SfeMethod = Literal["owrk", "wu", "vocg", "neumann"]
+"""The type of a method name, one of SFE_METHODS."""
 SFE_METHODS: tuple[SfeMethod, ...] = ("owrk", "wu", "vocg", "neumann")
+"""The methods of surface_energy: Owens-Wendt-Rabel-Kaelble, Wu's harmonic mean, van Oss-Chaudhury-Good
+and Neumann's equation of state."""
 METHOD_NAMES = {"owrk": "Owens-Wendt-Rabel-Kaelble", "wu": "Wu harmonic mean", "vocg": "van Oss-Chaudhury-Good",
                 "neumann": "Neumann equation of state"}
 
@@ -91,8 +99,15 @@ MISFIT_SDS = 3.0
 """A residual above both MISFIT_DEG and MISFIT_SDS times the angles' RMS uncertainty is noted: the liquids
 do not agree on one solid under the method. Angles made from a solid with noise of 1 degree stay
 below 1 degree."""
-MAX_ANGLE_UNCERTAINTY_DEG = 10.0
-"""A (mean, uncertainty) pair with more than this is refused: it is more likely the angles of two drops."""
+AT_BOUND = 1e-9
+"""mJ/m2: a part this small is at its bound of 0, in the result and in each draw. Round-off decides whether
+a fit that ends at the bound gives 0 or 1e-30, and differs between machines."""
+OLD_PAIR_DEG = 10.0
+"""A tuple of two numbers is noted when the second is at most this: up to dropangle 0.2 it was an angle and
+its uncertainty, which could not be larger."""
+DROPS_DIFFER_DEG = 5.0
+"""An angle with a larger standard uncertainty is noted; for the mean of two drops, they are then more than
+10 degrees apart. The usual cause is a value that is not the angle of a drop, or a typing error."""
 WU_STARTS = np.array(list(itertools.product((1.0, 8.0, 20.0, 45.0), (0.5, 5.0, 15.0, 40.0)))).T
 """(dispersive, polar) starting points of the Wu fit, spanning the solids in practice."""
 WU_SAME_FIT = 1e-3
@@ -146,6 +161,7 @@ class ProbeLiquid:
 
     @property
     def polar(self) -> float | None:
+        """total - dispersive, in mJ/m2; None without a dispersive part."""
         return None if self.dispersive is None else self.total - self.dispersive
 
     @property
@@ -170,14 +186,44 @@ PROBE_LIQUIDS: dict[str, ProbeLiquid] = {
     "hexadecane": ProbeLiquid("hexadecane", 27.5, 27.5, 0.0, 0.0,
                               "van Oss, Chaudhury, Good 1988 (Chem. Rev. 88, 927); " + _VAN_OSS),
 }
-"""Probe liquids at 20 C, keyed like dropangle.LIQUIDS, whose surface tensions are these totals.
-See the module docstring for the table and the alternatives."""
+"""The built-in probe liquids at 20 C, by the names dropangle.LIQUIDS uses and with its surface tensions as
+totals. The components are those of van Oss, Interfacial Forces in Aqueous Media, 2nd ed., CRC Press 2006,
+Table XVII-1; the dispersive part is the Lifshitz-van der Waals part. Other tables differ by up to 3 mJ/m2
+in a component: give surface_energy a ProbeLiquid to use one of them."""
+
+
+@dataclass(frozen=True)
+class Angle:
+    """A contact angle and its standard uncertainty, in degrees: Angle(78.2, 1.5) is 78.2 +- 1.5.
+
+    An input of surface_energy. Only this record carries an uncertainty: a list or tuple of numbers is the
+    angles of several drops, whose uncertainty surface_energy takes from their spread.
+    Raises ValueError unless deg is at least 0 and below 180, and uncertainty_deg at least 0 and finite.
+    """
+
+    deg: float
+    uncertainty_deg: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.deg, Real) or not isinstance(self.uncertainty_deg, Real):
+            raise ValueError("Angle takes two numbers in degrees, the angle and its standard uncertainty, got "
+                             f"{_shown(self.deg)} and {_shown(self.uncertainty_deg)}")
+        _check_angle(float(self.deg))
+        if not 0 <= self.uncertainty_deg < math.inf:
+            raise ValueError("the standard uncertainty of a contact angle must be at least 0 and finite, got "
+                             f"{float(self.uncertainty_deg):g} deg")
 
 
 @dataclass(frozen=True)
 class LiquidAngle:
-    """One liquid's contact angle as used: the mean, its standard uncertainty (SD/sqrt(n) of n drops;
-    0 when there is none) and the number of drops it is the mean of (None when given as a number)."""
+    """One liquid's contact angle as surface_energy used it (SurfaceEnergy.inputs).
+
+    liquid           the probe liquid with the components used.
+    angle_deg        the angle; for several drops, their mean.
+    uncertainty_deg  its standard uncertainty; for n drops SD/sqrt(n). 0 when there is none: a plain
+                     number, one drop, or drops that all read the same.
+    drops            the number of drops, or None for an angle given as a number or an Angle.
+    """
 
     liquid: ProbeLiquid
     angle_deg: float
@@ -187,9 +233,9 @@ class LiquidAngle:
 
 @dataclass(frozen=True)
 class SurfaceEnergy:
-    """A solid's surface free energy in mJ/m2.
+    """A solid's surface free energy in mJ/m2, as surface_energy returns it.
 
-    method      the method used.
+    method      the method used, one of SFE_METHODS.
     total       the surface free energy; for neumann with several liquids, the mean of the
                 single-liquid values.
     components  owrk, wu: dispersive, polar. vocg: lw, acid (gamma^+), base (gamma^-), acid_base
@@ -213,29 +259,48 @@ class SurfaceEnergy:
     notes: tuple[str, ...] = ()
 
 
-AngleValue = float | tuple[float, float] | Sequence[float]
+AngleValue = float | Angle | Sequence[float] | Array
+"""The type of a liquid's angle in surface_energy."""
 
 
 def surface_energy(angles: Mapping[str, AngleValue], method: SfeMethod = "owrk",
                    liquids: Mapping[str, ProbeLiquid] | None = None) -> SurfaceEnergy:
     """The surface free energy of a solid from contact angles of probe liquids on it.
 
-    angles maps a liquid name (a key of PROBE_LIQUIDS or of liquids) to its angle in degrees: a
-    number, a (mean, standard uncertainty) tuple, or a list of the angles of several drops (mean and
-    SD/sqrt(n); see read_angles for a results CSV). liquids adds or replaces probe liquids.
+        surface_energy({"water": Angle(78.2, 1.5), "diiodomethane": [45.1, 44.3, 46.0]})
+
+    angles   maps each liquid, a name in PROBE_LIQUIDS or in liquids (capitals do not matter, and a space
+             counts as a hyphen), to its contact angle in degrees: a number; an Angle, with its
+             standard uncertainty; or a list, tuple or array of the angles of several drops, which
+             stands for their mean with the uncertainty SD/sqrt(n). read_angles gives such a list
+             from a results CSV.
+    method   "owrk" or "wu": dispersive and polar parts, from two or more liquids, one of them polar
+             (water and diiodomethane are the usual pair). "vocg": Lifshitz-van der Waals, acid and base
+             parts, from three or more, one apolar and two polar. "neumann": one value per liquid.
+    liquids  probe liquids to add to PROBE_LIQUIDS or to use instead of its own, by name.
+
+    The uncertainties of the result are those of the angles, carried through by Monte Carlo draws with a
+    fixed seed; the liquids' components count as exact. Read the result's notes: they say where the
+    angles do not fit the method or do not determine a part.
     Raises ValueError when the input cannot give an answer: an unknown liquid, an angle outside 0 to
-    180, or liquids that do not determine the method's unknowns. Mind the brackets: [78, 82] is two
-    drops, (78, 2) one angle with its uncertainty.
+    180, or liquids that do not determine the method's unknowns.
     """
     if method not in SFE_METHODS:
         raise ValueError(f"unknown method {method!r}; choose one of {', '.join(SFE_METHODS)}")
     if not angles:
         raise ValueError("no contact angles given")
-    if liquids is not None and not isinstance(liquids, Mapping):
+    liquids = {} if liquids is None else liquids
+    if not isinstance(liquids, Mapping) or not all(isinstance(q, ProbeLiquid) for q in liquids.values()):
         raise ValueError("liquids must map each name to its ProbeLiquid, e.g. {'oil': ProbeLiquid('oil', 30, 30)}")
-    table = {**PROBE_LIQUIDS, **{_key(k): v for k, v in (liquids or {}).items()}}
+    given = {_key(name): liquid for name, liquid in liquids.items()}
+    if len(given) < len(liquids):
+        raise ValueError(f"liquids gives a liquid twice: {', '.join(liquids)}")
+    table = {**PROBE_LIQUIDS, **given}
     inputs = tuple(_liquid_angle(name, value, table) for name, value in angles.items())
-    notes = _check(method, inputs)
+    notes = [f"{name}: {_shown(value)} was read as the angles of two drops; an angle with its uncertainty is "
+             f"Angle({value[0]:g}, {value[1]:g})" for name, value in angles.items()
+             if isinstance(value, tuple) and len(value) == 2 and value[1] <= OLD_PAIR_DEG]
+    notes += _check(method, inputs)
 
     if missing := [a for a in inputs if a.uncertainty_deg == 0]:
         why = {None: "", 1: " (one drop)"}
@@ -252,10 +317,11 @@ def surface_energy(angles: Mapping[str, AngleValue], method: SfeMethod = "owrk",
     notes.extend(solver_notes)
     values = {k: float(v[0]) for k, v in nominal.items()}
     uncertainty = {k: float(np.diff(np.quantile(v, CENTRAL))[0]) / 2 for k, v in sampled.items()}
-    notes.extend(_bound_notes(method, values, sampled))
+    held = [part for part in _PARTS[method] if values[part] <= AT_BOUND]
+    notes.extend(_bound_notes(method, held, sampled))
 
     residual = None
-    if len(inputs) > _UNKNOWNS[method] or _held(method, values):
+    if len(inputs) > max(1, len(_PARTS[method])) or held:
         residual = float(np.sqrt(np.mean((theta - _fitted_angles(method, values, liquids_used)) ** 2)))
         spread = math.sqrt(sum(a.uncertainty_deg**2 for a in inputs) / len(inputs))
         if residual > max(MISFIT_DEG, MISFIT_SDS * spread):
@@ -275,14 +341,54 @@ def _draw_angles(inputs: Sequence[LiquidAngle]) -> Array:
     return np.array(rows)
 
 
-def read_angles(path: str | os.PathLike[str]) -> list[float]:
-    """The mean angles (mean_deg) of the measured rows of a `dropangle measure --out` CSV: rows
-    without an error. Raises ValueError when the file has no such rows or is not such a CSV."""
-    return [angle for angle, _ in _read_drops(path)]
+def read_angles(path: str | os.PathLike[str], liquid: str | None = None) -> list[float]:
+    """The angles in degrees of the drops in a results CSV (`dropangle measure --out` or write_csv), one per
+    row without an error, for surface_energy:
+
+        surface_energy({"diiodomethane": read_angles("dim.csv", "diiodomethane"), "water": 78.2})
+
+    Each is the row's mean_deg; rows with warnings (column flags) count too.
+    liquid is the name of the liquid the drops are of. A Young-Laplace angle depends on the liquid named
+    when it was measured, by several degrees, and the file's column liquid says which: another one of
+    PROBE_LIQUIDS raises ValueError. When one of the two names is not in PROBE_LIQUIDS, they may still mean
+    the same liquid, so a difference only gives a warning (warnings.warn). Nothing is checked without
+    liquid, or where the file names none (circle and polynomial fits, files of dropangle 0.2).
+    Raises ValueError also when the file has no measured rows or is not a results CSV.
+    """
+    drops = _read_drops(path)
+    if liquid is not None and (note := _measured_as_note(path, drops, liquid)):
+        warnings.warn(note, stacklevel=2)
+    return [drop.angle_deg for drop in drops]
 
 
-def _read_drops(path: str | os.PathLike[str]) -> list[tuple[float, bool]]:
-    """(mean angle, whether the row carries a warning flag) of each measured row of a results CSV."""
+class _Drop(NamedTuple):
+    """A measured row of a results CSV: its mean angle, whether it carries a warning flag, and the liquid
+    whose properties it was measured with ("" when the file names none)."""
+
+    angle_deg: float
+    warned: bool
+    liquid: str
+
+
+def _measured_as_note(path: str | os.PathLike[str], drops: Sequence[_Drop], liquid: str) -> str:
+    """A note when drops of liquid were measured with the properties of a liquid of another name, or "".
+    Raises ValueError when both names are in PROBE_LIQUIDS, so that they are surely different."""
+    key = _key(liquid)
+    others = sorted({drop.liquid for drop in drops if drop.liquid and _key(drop.liquid) != key})
+    known = [name for name in others if _key(name) in PROBE_LIQUIDS]
+    if known and key in PROBE_LIQUIDS:
+        raise ValueError(f"{path} holds drops measured with the properties of {' and '.join(known)}, not of {key}, "
+                         f"which can shift their angles by several degrees; measure them again with dropangle measure "
+                         f"--liquid {key}, or give the right file")
+    if others:
+        return (f"the drops of {liquid} in {Path(path).name} were measured with the properties of "
+                f"{' and '.join(others)}; if those are not the properties of {liquid}, measure the drops again with "
+                "the right ones")
+    return ""
+
+
+def _read_drops(path: str | os.PathLike[str]) -> list[_Drop]:
+    """The measured rows of a results CSV."""
     drops = []
     try:
         with open(path, newline="", encoding="utf-8-sig") as fh:
@@ -302,7 +408,7 @@ def _read_drops(path: str | os.PathLike[str]) -> list[tuple[float, bool]]:
                     raise ValueError(f"{path}, line {reader.line_num}: mean_deg {row['mean_deg']!r} is not a number "
                                      "(with a decimal point)")
                 flags = {f.split(":")[-1] for f in (row.get("flags") or "").split(";") if f}
-                drops.append((value, bool(flags - INFORMATIONAL_FLAGS)))
+                drops.append(_Drop(value, bool(flags - INFORMATIONAL_FLAGS), (row.get("liquid") or "").strip()))
     except UnicodeDecodeError:
         raise ValueError(f"{path} is not a UTF-8 text file; save it as CSV UTF-8") from None
     if not drops:
@@ -319,34 +425,38 @@ def _liquid_angle(name: str, value: AngleValue, table: Mapping[str, ProbeLiquid]
     if liquid is None:
         raise ValueError(f"unknown liquid {name!r}; known: {', '.join(table)}; give others with their components "
                          "(--liquid NAME=TOTAL,DISPERSIVE, or liquids= in Python)")
-    drops = None
-    if isinstance(value, tuple) and len(value) == 2:
-        mean, unc = float(value[0]), float(value[1])
-        if not 0 <= unc <= MAX_ANGLE_UNCERTAINTY_DEG:
-            raise ValueError(f"uncertainty {unc:g} deg for {liquid.name} must be between 0 and "
-                             f"{MAX_ANGLE_UNCERTAINTY_DEG:g}; pass the angles of several drops as a list")
-    elif isinstance(value, Real):
-        mean, unc = float(value), 0.0
-    elif isinstance(value, (str, bytes)):
-        raise ValueError(f"angle for {liquid.name} must be a number, a (mean, uncertainty) tuple or a list, "
-                         f"got {value!r}")
-    else:
-        each = np.asarray(value, dtype=float).ravel()
-        if each.size == 0:
-            raise ValueError(f"no angles for {liquid.name}")
-        for angle in each:
-            _check_angle(float(angle), liquid.name)
-        drops = int(each.size)
-        mean = float(each.mean())
-        spread = float(each.std(ddof=1)) if drops > 1 else 0.0
-        unc = spread / math.sqrt(drops) if spread > SAME_READING_DEG else 0.0
-    _check_angle(mean, liquid.name)
-    return LiquidAngle(liquid, mean, unc, drops)
+    if isinstance(value, Angle):
+        return LiquidAngle(liquid, float(value.deg), float(value.uncertainty_deg))
+    if isinstance(value, np.ndarray):
+        value = value.tolist()
+    if isinstance(value, Real):
+        _check_angle(float(value), liquid.name)
+        return LiquidAngle(liquid, float(value), 0.0)
+    if isinstance(value, (str, bytes, Mapping, Set)) or not isinstance(value, Iterable):
+        raise ValueError(f"angle for {liquid.name} must be a number, an Angle(deg, uncertainty_deg) or a list of the "
+                         f"angles of several drops, got {_shown(value)}")
+    drops = []
+    for angle in value:
+        if not isinstance(angle, Real):
+            raise ValueError(f"the angle of each drop of {liquid.name} must be a number, got {_shown(angle)}")
+        _check_angle(float(angle), liquid.name)
+        drops.append(float(angle))
+    if not drops:
+        raise ValueError(f"no angles for {liquid.name}")
+    spread = float(np.std(drops, ddof=1)) if len(drops) > 1 else 0.0
+    uncertainty = spread / math.sqrt(len(drops)) if spread > SAME_READING_DEG else 0.0
+    return LiquidAngle(liquid, float(np.mean(drops)), uncertainty, len(drops))
 
 
-def _check_angle(angle: float, name: str) -> None:
+def _shown(value: object) -> str:
+    """The value on one line, shortened, for a message."""
+    return " ".join(reprlib.repr(value).split())
+
+
+def _check_angle(angle: float, name: str = "") -> None:
     if not 0 <= angle < 180:
-        raise ValueError(f"contact angle {angle:g} deg for {name} must be at least 0 and below 180")
+        raise ValueError(f"contact angle {angle:g} deg{f' for {name}' if name else ''} must be at least 0 and "
+                         "below 180")
 
 
 def _check(method: SfeMethod, inputs: tuple[LiquidAngle, ...]) -> list[str]:
@@ -357,21 +467,26 @@ def _check(method: SfeMethod, inputs: tuple[LiquidAngle, ...]) -> list[str]:
     liquids = [a.liquid for a in inputs]
     notes = [f"{a.liquid.name} spreads (0 deg): its angle bounds the solid's energy from below rather than fixing "
              "it, so it may pull the fit" for a in inputs if a.angle_deg == 0]
+    notes += [f"the {a.drops} drops of {a.liquid.name} differ much (mean {a.angle_deg:.1f} +- {a.uncertainty_deg:.1f} "
+              "deg); check that each value is the angle of a drop"
+              for a in inputs if a.drops is not None and a.uncertainty_deg > DROPS_DIFFER_DEG]
+    notes += [f"the uncertainty of {a.liquid.name}, {a.uncertainty_deg:g} deg, is large; check it"
+              for a in inputs if a.drops is None and a.uncertainty_deg > DROPS_DIFFER_DEG]
     if 0 < max(a.angle_deg for a in inputs) <= math.pi:
         notes.append("every angle is below 3.2 degrees; angles are read in degrees, not radians")
     if method in ("owrk", "wu"):
         if len(liquids) < 2:
             raise ValueError(f"{method} needs two or more liquids, one of them polar (e.g. water and diiodomethane)")
-        if lacking := [q.name for q in liquids if q.dispersive is None or (method == "owrk" and q.dispersive == 0)]:
-            raise ValueError(f"{method} needs the dispersive part of {', '.join(lacking)}")
-        ratios = {round(math.sqrt(q.polar / q.dispersive), 9) if q.dispersive else math.inf for q in liquids}
+        if lacking := [q.name for q in liquids if not q.dispersive]:
+            raise ValueError(f"{method} needs the dispersive part (above 0) of {', '.join(lacking)}")
+        ratios = {round(math.sqrt(q.polar / q.dispersive), 9) for q in liquids}
         if all(q.polar == 0 for q in liquids):
             raise ValueError(f"{method} needs a polar liquid (water, formamide, glycerol, ethylene-glycol); "
                              f"{', '.join(names)} are apolar")
         if len(ratios) < 2:
             raise ValueError(f"{method} needs liquids with different polar to dispersive ratios; "
                              f"{', '.join(names)} have the same")
-        if all(q.dispersive for q in liquids) and np.linalg.cond(_owrk_design(liquids)) > ILL_CONDITIONED[method]:
+        if np.linalg.cond(_owrk_design(liquids)) > ILL_CONDITIONED[method]:
             notes.append(f"{', '.join(names)} have similar polar to dispersive ratios, so the two parts depend "
                          "strongly on small angle errors; pair a polar liquid with an apolar one (water and "
                          "diiodomethane)")
@@ -459,10 +574,8 @@ def _wu(liquids: Sequence[ProbeLiquid], theta: Array,
     else:
         misfit = np.sqrt(costs.ravel())
         found = np.moveaxis(parts, 1, 2).reshape(-1, 2)[misfit <= misfit.min() + WU_SAME_FIT]
-        if np.all(ld > 0):
-            owrk, _ = _owrk(liquids, theta, None)
-            found = found[np.argsort(np.abs(found - [owrk["dispersive"][0], owrk["polar"][0]]).sum(axis=1),
-                                     kind="stable")]
+        owrk, _ = _owrk(liquids, theta, None)
+        found = found[np.argsort(np.abs(found - [owrk["dispersive"][0], owrk["polar"][0]]).sum(axis=1), kind="stable")]
         others = found[np.abs(found - found[0]).max(axis=1) > WU_DISTINCT]
         if len(others):
             notes.append(f"these angles have a second solution: dispersive {others[0][0]:.2f}, polar "
@@ -568,19 +681,14 @@ def _fitted_angles(method: SfeMethod, values: dict[str, float], liquids: Sequenc
     return np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))
 
 
-def _held(method: SfeMethod, values: dict[str, float]) -> list[str]:
-    """The parts at their lower bound of 0."""
-    return [] if method == "neumann" else [k for k, v in values.items() if v == 0 and k not in ("total", "acid_base")]
-
-
-def _bound_notes(method: SfeMethod, values: dict[str, float], sampled: dict[str, Array]) -> list[str]:
-    """Notes on parts at their bound of 0, in the result or in a fair share of the draws."""
-    held = _held(method, values)
-    notes = [f"{k} held at 0, its lower bound: read it as small, not as exactly 0; its uncertainty is not known"
-             for k in held]
-    for k in (k for k in sampled if method != "neumann" and k not in ("total", "acid_base", *held)):
-        if (share := float(np.mean(sampled[k] == 0))) >= 0.05:
-            notes.append(f"{k} is 0 in {share:.0%} of the Monte Carlo draws")
+def _bound_notes(method: SfeMethod, held: Sequence[str], sampled: dict[str, Array]) -> list[str]:
+    """Notes on the parts held at their bound of 0 in the result, and on the others where they are at it in
+    a fair share of the draws."""
+    notes = [f"{part} held at 0, its lower bound: read it as small, not as exactly 0; its uncertainty is not known"
+             for part in held]
+    for part in _PARTS[method]:
+        if part not in held and (share := float(np.mean(sampled[part] <= AT_BOUND))) >= 0.05:
+            notes.append(f"{part} is 0 in {share:.0%} of the Monte Carlo draws")
     return notes
 
 
@@ -588,7 +696,9 @@ Solver = Callable[[Sequence[ProbeLiquid], Array, dict[str, Array] | None], tuple
 """(liquids, angles as liquids x draws, the solution for the measured angles or None when solving for
 it) -> the components per draw, and notes."""
 _SOLVERS: dict[SfeMethod, Solver] = {"owrk": _owrk, "wu": _wu, "vocg": _vocg, "neumann": _neumann}
-_UNKNOWNS: dict[SfeMethod, int] = {"owrk": 2, "wu": 2, "vocg": 3, "neumann": 1}
+_PARTS: dict[SfeMethod, tuple[str, ...]] = {"owrk": ("dispersive", "polar"), "wu": ("dispersive", "polar"),
+                                            "vocg": ("lw", "acid", "base"), "neumann": ()}
+"""The unknowns of each fit, none below 0. neumann fits nothing: it solves each liquid on its own."""
 
 
 _ANGLE = re.compile(r"^\s*([-+]?\d+(?:\.\d*)?|[-+]?\.\d+)\s*(?:(?:\+-|\+/-|±)\s*(\d+(?:\.\d*)?|\.\d+))?\s*$")
@@ -626,7 +736,7 @@ def run_sfe(args: argparse.Namespace) -> int:
         if len(angles) < len(args.angles):
             raise ValueError("a liquid is given twice")
         result = surface_energy(angles, args.method, liquids)
-        result = replace(result, notes=(*result.notes, *(note for *_, note in parsed if note)))
+        result = replace(result, notes=(*result.notes, *(note for *_, notes in parsed for note in notes)))
     except (ValueError, OSError, csv.Error) as exc:
         print(f"dropangle: error: {exc}", file=sys.stderr)
         return 2
@@ -634,21 +744,23 @@ def run_sfe(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_angle(text: str) -> tuple[str, AngleValue, str]:
-    """(liquid, angle value, note or "") of one LIQUID=VALUE argument."""
+def _parse_angle(text: str) -> tuple[str, AngleValue, list[str]]:
+    """(liquid, angle value, notes) of one LIQUID=VALUE argument."""
     name, sep, value = (part.strip() for part in text.partition("="))
     if not sep or not name or not value:
         raise ValueError(f"expected LIQUID=VALUE, got {text!r}")
     if match := _ANGLE.match(value):
-        mean, unc = match.groups()
-        return name, (float(mean), float(unc)) if unc is not None else float(mean), ""
+        deg, uncertainty = match.groups()
+        _check_angle(float(deg), name)
+        return name, Angle(float(deg), float(uncertainty)) if uncertainty is not None else float(deg), []
     path = Path(value).expanduser()
     if not path.is_file():
         raise ValueError(f"{value!r} for {name} is neither an angle (108.3 or 108.3+-0.6) nor a results CSV")
     drops = _read_drops(path)
-    warned = sum(w for _, w in drops)
-    note = f"{warned} of the {len(drops)} drops of {name} carry a warning in {path.name}" if warned else ""
-    return name, [angle for angle, _ in drops], note
+    notes = [note] if (note := _measured_as_note(path, drops, name)) else []
+    if warned := sum(drop.warned for drop in drops):
+        notes.append(f"{warned} of the {len(drops)} drops of {name} carry a warning in {path.name}")
+    return name, [drop.angle_deg for drop in drops], notes
 
 
 def _parse_liquid(text: str) -> tuple[str, ProbeLiquid]:
