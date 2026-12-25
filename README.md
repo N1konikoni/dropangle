@@ -1,6 +1,7 @@
 # dropangle
 
 [![tests](https://github.com/N1konikoni/dropangle/actions/workflows/tests.yml/badge.svg)](https://github.com/N1konikoni/dropangle/actions/workflows/tests.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25616898.svg)](https://doi.org/10.5281/zenodo.25616898)
 
 English | [简体中文](https://github.com/N1konikoni/dropangle/blob/main/README.zh-CN.md)
 
@@ -145,7 +146,8 @@ If an angle looks wrong, please
 ## Citing and licence
 
 Cite dropangle with the "Cite this repository" button on GitHub or
-[CITATION.cff](https://github.com/N1konikoni/dropangle/blob/main/CITATION.cff). The code has the MIT
-licence. The photos and manual angles in `benchmark/` are
+[CITATION.cff](https://github.com/N1konikoni/dropangle/blob/main/CITATION.cff). Its DOI,
+[10.5281/zenodo.25616898](https://doi.org/10.5281/zenodo.25616898), always leads to the newest version. The code
+has the MIT licence. The photos and manual angles in `benchmark/` are
 [CC BY 4.0](https://github.com/N1konikoni/dropangle/blob/main/benchmark/LICENSE.md). The public datasets
 keep their own licences and are not part of this repository.

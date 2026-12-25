@@ -1,63 +1,64 @@
 # dropangle
 
 [![tests](https://github.com/N1konikoni/dropangle/actions/workflows/tests.yml/badge.svg)](https://github.com/N1konikoni/dropangle/actions/workflows/tests.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25616898.svg)](https://doi.org/10.5281/zenodo.25616898)
 
 [English](README.md) | 简体中文
 
-从侧面给液滴拍张照片，dropangle 就能量出它的接触角（座滴法，sessile drop）。测一张行，测整个文件夹也行。左右两侧分开算，各带一个不确定度；结果可能不准时会有警告，量的是哪里也会画在照片上，方便核对。一张照片里有好几滴，可以一起测；测过几种液体，还能算固体的表面自由能。Windows、macOS、Linux 都能用。
+基于座滴法（sessile drop）的接触角测量工具。从液滴侧视图像中提取轮廓和基线，计算左右两侧接触角，并给出不确定度、异常警告和标注图。支持批量处理和单幅图像中的多液滴测量，可由多种液体的接触角计算固体表面自由能。适用于 Windows、macOS 和 Linux。
 
-**[先在浏览器里试试](https://n1konikoni.github.io/dropangle/?lang=zh)**，不用安装，也可以直接测自己的照片。照片就在你自己的电脑上处理，不会上传。
+**[在线演示](https://n1konikoni.github.io/dropangle/?lang=zh)**：无需安装，可直接测量自己的图像。图像在浏览器本地处理，不上传。
 
-[![在线演示：先测三张示例照片，再测一张自己的](docs/demo.gif)](https://n1konikoni.github.io/dropangle/?lang=zh)
+[![在线演示](docs/demo.zh-CN.gif)](https://n1konikoni.github.io/dropangle/?lang=zh)
 
-## 有多准
+## 精度
 
-合成图像的角度事先就知道，误差可以直接算。在两个公开数据集上，单侧角度的误差是：
+合成图像的接触角已知，可直接计算误差。两个公开数据集上单侧角度的误差如下：
 
-| 合成图像 | 平均误差 | 对比 |
+| 合成图像 | 平均误差 | 对比方法 |
 |---|---|---|
-| SOREC 的 290 张，20 到 170° | **0.62°** | SOREC 自带的程序 1.93°，圆拟合 7.32° |
-| Alkhalid 的 100 张，20 到 160°（有一张没测出来） | **0.24°** | 圆拟合 3.03° |
+| SOREC，290 张，20～170° | **0.62°** | SOREC 自带程序 1.93°，圆拟合 7.32° |
+| Alkhalid，100 张，20～160°（一张未测出） | **0.24°** | 圆拟合 3.03° |
 
-这些角度里有 99 %，误差在不确定度的两倍以内。
+99 % 的角度误差在不确定度的两倍以内。
 
-真实照片没有标准答案，只能跟别的方法比。别的方法自己也有误差，所以下面的差异不全是 dropangle 的：
+实拍图像没有已知的真实角度，下表为与其他方法的平均差异，其中包含对比方法自身的误差：
 
-| 照片 | 测出来的 | 平均差多少 |
+| 实拍图像 | 测得数量 | 平均差异 |
 |---|---|---|
-| 水，59 到 79°，就是这个仓库里的照片 | 42/42 | 跟 ImageJ 里手工画的差 2.3°（`--method circle` 只差 0.8°，不过它的参数就是照着这批照片选的） |
-| 水和二碘甲烷，多种固体（Haze） | 196/267，没测出来的大多是一张里有好几滴 | 跟 ImageJ 的椭圆拟合差 5.3° |
-| 四种液体，POM 和 PTFE | 92/96 | 跟接触角测量仪差 5.2° |
-| 水，大多在 90 到 180°，液滴根部有反光（Paired） | 69/80 | 跟 SmartDrop 软件差 12.5° |
+| 水，59～79°，本仓库数据 | 42/42 | 与 ImageJ 手动测量相差 2.3°（`--method circle` 为 0.8°，其参数由这批图像选定） |
+| 水和二碘甲烷，多种固体表面（Haze） | 196/267，未测出的多为多液滴图像 | 与 ImageJ 椭圆拟合相差 5.3° |
+| 四种液体，POM 和 PTFE | 92/96 | 与接触角测量仪相差 5.2° |
+| 水，多数为 90～180°，液滴底部有强光（Paired） | 69/80 | 与 SmartDrop 软件相差 12.5° |
 
-在真实照片上，差异经常比标出来的不确定度还大。一部分原因是手工画的角度和圆拟合都没算重力。各个角度段的结果、差异是怎么来的、目前知道的所有弱点，都写在[精度报告](docs/accuracy.md)里（英文）。
+实拍图像上的差异常大于所给不确定度，部分原因是手动测量和圆拟合未考虑重力。各角度区间的结果、差异原因和已知弱点见[精度报告](docs/accuracy.md)（英文）。
 
-## 什么时候别信它
+## 局限性
 
-下面这几种情况，角度可能是错的，**却看不到警告**：
+以下情况可能得到错误角度，且**不产生警告**：
 
-- **相机是俯拍的。** 多数角度会偏低。往下斜 2°，最多低 7°；斜到 6°，会低 22 到 29°。
-- **液体选错了**，或者忘了选（默认是水）。体积已知时，同一滴按水算是 77.5°，按二碘甲烷算就成了 87.2°。
-- **基线是手动画的**，照片里又看不到基底边缘，程序没法帮你核对。基线就是基底表面那条线。
-- **液滴根部（和基底接触的地方）被反光盖住了，或者液滴是半透明的。** 这时多半会有警告，但也有漏掉的。有一张公开照片低了 18°，就没有警告。
+- **相机俯视基底。** 多数角度偏低：俯角 2° 时最多偏低 7°，俯角 6° 时偏低 22～29°。
+- **液体选择错误**，或未指定液体（默认为水）。已知体积时，同一液滴按水计算为 77.5°，按二碘甲烷计算为 87.2°。
+- **手动指定基线**，而图像中没有可供核对的基底边缘。
+- **液滴底部被强光遮挡，或液滴半透明。** 多数情况有警告，但并非全部。公开数据中有一张图像偏低 18° 而无警告。
 
-还有两种情况，一般会有警告。角度超过 120° 左右以后，反光的影响更大：Paired 里有 59 滴是这样，平均低了 12°，其中 57 滴偏低。另外，从上往下看不圆的液滴，可能差到 30°。
+另有两种情况通常会产生警告。角度超过约 120° 时，强光的影响更大：Paired 数据集中此类液滴有 59 个，平均偏低 12°，其中 57 个偏低。俯视轮廓非圆形的液滴，误差可达 30°。
 
-每个角度在用之前，都先对着结果图检查一遍。
+使用结果前，应逐一检查标注图。
 
 ## 安装
 
-需要 Python 3.11 或更新的版本。输入 `python --version` 能看到自己是哪个版本，没装或者太旧就去 [python.org](https://www.python.org/downloads/) 下载。提示找不到 `python` 的话，Windows 上换成 `py`，macOS 和 Linux 上换成 `python3`。命令前面的 `$` 不用输：
+需要 Python 3.11 及以上版本。可用 `python --version` 查看当前版本，从 [python.org](https://www.python.org/downloads/) 下载。如提示找不到 `python`，Windows 下改用 `py`，macOS 和 Linux 下改用 `python3`。命令前的 `$` 无需输入：
 
 ```console
 $ python -m pip install dropangle
 ```
 
-装完要是提示找不到 `dropangle`，就用 `python -m dropangle` 代替。
+如提示找不到 `dropangle` 命令，改用 `python -m dropangle`。
 
-## 先跑一遍
+## 快速开始
 
-建一个文件夹叫 `photos`，把照片放进去，PNG、JPEG、BMP、TIFF 都行。手头没有照片，就先存[这张](https://raw.githubusercontent.com/N1konikoni/dropangle/main/benchmark/images/al-8ul-2.png)和[这张](https://raw.githubusercontent.com/N1konikoni/dropangle/main/benchmark/images/cfrp-4ul-3.png)。然后在 `photos` 所在的文件夹打开终端（Windows 上用 PowerShell），输入：
+将图像（PNG、JPEG、BMP 或 TIFF）放入 `photos` 文件夹。也可下载两张示例图像：[铝合金表面](https://raw.githubusercontent.com/N1konikoni/dropangle/main/benchmark/images/al-8ul-2.png)、[碳纤维复合材料表面](https://raw.githubusercontent.com/N1konikoni/dropangle/main/benchmark/images/cfrp-4ul-3.png)。在 `photos` 所在目录打开终端（Windows 下为 PowerShell），运行：
 
 ```console
 $ dropangle measure photos --out results.csv --overlays overlays
@@ -71,9 +72,9 @@ no pixel scale: gravity was fitted to each drop's shape and no sizes are given; 
 2 of 2 images measured; angles in degrees, method auto, for water (name another with --liquid); results in results.csv; overlays in overlays
 ```
 
-`unc` 是它前面那个角度的不确定度，单位也是度。`results.csv` 可以用 Excel 打开，一张照片一行。`overlays` 里是每张照片的[结果图](docs/overlay.png)，主要看两点：绿线有没有压在基底上，橙色的点是不是正好在液滴和基底相接的地方。红框里是警告；灰框里只是说明，不用担心。
+`unc` 为前一列角度的不确定度，单位为度。`results.csv` 可用 Excel 打开，每张图像一行。`overlays` 中为每张图像的[标注图](docs/overlay.png)，应确认绿色基线与基底重合，橙色接触点位于液滴与基底的交点。红框为警告，灰框为说明，无需处理。
 
-知道液滴体积的话，最好也填上。这样 dropangle 就知道重力把液滴压扁了多少，还会算出液滴的尺寸。拿这个尺寸跟实际的液滴比一比，体积或比例尺输错了就能看出来。
+已知液滴体积时，应一并给出，用于计算重力对液滴形状的影响，并得到液滴尺寸。将所得尺寸与实际液滴对比，可发现体积或比例尺的输入错误。
 
 ```console
 $ dropangle measure photos/al-8ul-2.png --volume-ul 8
@@ -85,9 +86,9 @@ al-8ul-2.png    77.15   0.8    77.94   0.6    77.54    3.757      1.319    8.000
 1 of 1 images measured; angles in degrees, method auto, for water (name another with --liquid)
 ```
 
-测的不是水，就要写明是什么，比如 `--liquid diiodomethane`。哪张没测出来，表格里会写原因，怎么处理见[使用指南](docs/guide.md#when-a-photo-fails)（英文）。
+液体不是水时需指定，例如 `--liquid diiodomethane`。测量失败的原因列在表格中，处理方法见[使用指南](docs/guide.md#when-a-photo-fails)（英文）。
 
-## 在 Python 里用
+## Python 调用
 
 ```python
 import dropangle
@@ -98,24 +99,26 @@ print(f"base {m.base_width_mm:.2f} mm, height {m.height_mm:.2f} mm")
 print("reasons to doubt it:", m.warnings or "none found")
 ```
 
+输出：
+
 ```text
 left 77.1 ± 0.8, right 77.9 ± 0.6 degrees
 base 3.76 mm, height 1.32 mm
 reasons to doubt it: none found
 ```
 
-## 其他文档
+## 文档
 
-下面这些都是英文的：
+以下文档均为英文：
 
-- [使用指南](docs/guide.md)：怎么拍照片、所有选项、一张照片有好几滴怎么测、用鼠标标基线、Python 用法。
-- [结果说明](docs/results.md)：不确定度、每种警告、CSV 每一列是什么意思，以及报告里该怎么写接触角。
-- [表面自由能](docs/surface-energy.md)：OWRK、Wu、van Oss-Chaudhury-Good 和 Neumann。
-- [精度报告](docs/accuracy.md)：所有测试结果，还有怎么自己重跑一遍。
-- [更新记录](CHANGELOG.md)
+- [使用指南](docs/guide.md)：图像拍摄、命令选项、多液滴测量、鼠标指定基线、Python 接口
+- [结果说明](docs/results.md)：不确定度、各项警告、CSV 各列的含义，以及接触角的报告方法
+- [表面自由能](docs/surface-energy.md)：OWRK、Wu、van Oss-Chaudhury-Good 和 Neumann 方法
+- [精度报告](docs/accuracy.md)：全部测试结果和复现方法
+- [更新日志](CHANGELOG.md)
 
-觉得哪个角度不对，请[把照片发过来](CONTRIBUTING.md#report-a-wrong-angle)，用中文说就行。
+如发现测量结果有误，请[提交图像反馈](CONTRIBUTING.md#report-a-wrong-angle)，中英文均可。
 
-## 引用和许可证
+## 引用与许可证
 
-要引用的话，点 GitHub 页面上的 “Cite this repository”，或者直接用 [CITATION.cff](CITATION.cff)。代码是 MIT 许可证。`benchmark/` 里的照片和手工测的角度是 [CC BY 4.0](benchmark/LICENSE.md)。公开数据集各有各的许可证，没有放进这个仓库。
+引用格式见 GitHub 仓库页面的 “Cite this repository” 或 [CITATION.cff](CITATION.cff)。DOI 为 [10.5281/zenodo.25616898](https://doi.org/10.5281/zenodo.25616898)，始终指向最新版本。代码采用 MIT 许可证。`benchmark/` 中的图像和手动测量数据采用 [CC BY 4.0](benchmark/LICENSE.md)。公开数据集遵循各自的许可证，不包含在本仓库中。

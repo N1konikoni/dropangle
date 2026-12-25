@@ -50,7 +50,8 @@ $ python -m http.server -d out/site
 ```
 
 The next command uses the page in a real Chrome and compares it with what `dropangle` prints. GitHub does the same
-before it publishes the page. With `--gif docs/demo.gif --png docs/demo.png` it makes the film of the README instead.
+before it publishes the page. With `--gif docs/demo.gif --png docs/demo.png` it makes the film of the README instead, and with
+`--gif docs/demo.zh-CN.gif --lang zh` that of the Chinese one.
 
 ```console
 $ python -m pip install websocket-client

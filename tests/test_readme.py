@@ -155,7 +155,8 @@ def test_readmes_have_the_same_figures():
 def test_readmes_link_to_the_same_places():
     def places(page: Path) -> list[str]:
         inside = [IN_REPO.fullmatch(link) for link in _links(page)]
-        links = [m[1] if m else link.removesuffix("?lang=zh") for m, link in zip(inside, _links(page), strict=True)]
+        links = [m[1] if m else link.removesuffix("?lang=zh").replace(".zh-CN.gif", ".gif")
+                 for m, link in zip(inside, _links(page), strict=True)]
         return [link for link in links if not link.startswith("README")]
 
     assert places(README) == places(CHINESE)

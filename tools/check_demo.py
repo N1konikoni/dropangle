@@ -1,6 +1,6 @@
 """Use the demo page the way a visitor does, in a real Chrome, and compare it with the dropangle command.
 
-    python tools/check_demo.py [--gif docs/demo.gif --png docs/demo.png]
+    python tools/check_demo.py [--gif docs/demo.gif --png docs/demo.png | --gif docs/demo.zh-CN.gif --lang zh]
 
 Builds the site, serves it on this computer and drives a headless Chrome. Needs Chrome or Chromium
 (set CHROME to its path if it is not found) and `pip install websocket-client`. The page fetches Python
@@ -625,6 +625,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--gif", type=Path, help="record a short film of the page here, instead of checking it")
     parser.add_argument("--png", type=Path, help="save a picture of the page here, instead of checking it")
+    parser.add_argument("--lang", choices=("en", "zh"), default="en", help="language of the film and the picture")
     args = parser.parse_args()
     filming = args.gif or args.png
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -633,7 +634,7 @@ def main() -> int:
             def run(part: Callable[[Page, str, Path], None]) -> None:
                 photos = Path(tmp) / part.__name__
                 photos.mkdir()
-                page = Page(f"{url}?lang=en", str(Path(tmp) / f"profile {part.__name__}"))
+                page = Page(f"{url}?lang={args.lang if filming else 'en'}", str(Path(tmp) / f"profile {part.__name__}"))
                 try:
                     part(page, url, photos)
                     if not filming:
