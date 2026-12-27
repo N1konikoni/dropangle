@@ -133,16 +133,28 @@ def test_16_bit_files_holding_fewer_bits_are_scaled_by_that_depth(tmp_path, bits
     assert np.abs(read_gray(path) - values / top).max() < 1e-12
 
 
-def test_exif_orientation_is_applied(tmp_path):
-    image = np.zeros((80, 100), np.uint8)
-    image[:10, :] = 255
+@pytest.mark.parametrize("name, how", [("phone.jpg", {"quality": 95}), ("scan.png", {}), ("scan.tif", {}),
+                                       ("packed.tif", {"compression": "tiff_lzw"})])
+@pytest.mark.parametrize("orientation, stored", [
+    (1, lambda upright: upright),
+    (2, lambda upright: upright[:, ::-1]),
+    (3, lambda upright: upright[::-1, ::-1]),
+    (4, lambda upright: upright[::-1]),
+    (5, lambda upright: upright.T),
+    (6, lambda upright: upright.T[::-1]),
+    (7, lambda upright: upright.T[::-1, ::-1]),
+    (8, lambda upright: upright.T[:, ::-1]),
+])
+def test_exif_orientation_is_applied(tmp_path, name, how, orientation, stored):
+    """Once, in every format. Pillow turns a TIFF by itself, but before version 10.1 it left the tag in place."""
+    upright = np.zeros((80, 100), np.uint8)
+    upright[:10], upright[:, :20] = 255, 128  # no two of the eight look the same
     exif = Image.Exif()
-    exif[0x0112] = 6
-    path = tmp_path / "phone.jpg"
-    Image.fromarray(image).save(path, exif=exif, quality=95)
-    gray = read_gray(path)
-    assert gray.shape == (100, 80)
-    assert gray[:, -10:].mean() > 0.9 and gray[:, :60].mean() < 0.1
+    exif[0x0112] = orientation
+    Image.fromarray(np.ascontiguousarray(stored(upright))).save(tmp_path / name, exif=exif, **how)
+    gray = read_gray(tmp_path / name)
+    assert gray.shape == upright.shape
+    assert np.abs(gray - upright / 255).mean() < 0.01
 
 
 def test_downsample_averages_blocks():

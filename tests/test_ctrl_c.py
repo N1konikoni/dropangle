@@ -251,6 +251,7 @@ def paused(*_):
     comes out at a line where Python itself would run no handler.'''
     keep_sending()
     time.sleep(0.003)
+    while armed and in_main(): time.sleep(0.003)  # on a busy computer the signal can take longer
 
 def ways_to_leave(scene):
     '''Three batches, each with the function that leaves it.'''
@@ -288,11 +289,15 @@ api._Batch.__init__ = noting
 
 def of_dropangle(drop):
     '''Whether Python dropped this exception in the last wait of a batch, told by that very callback, or in code of
-    dropangle. From 3.14 on, Python names the callback in its message only.'''
+    dropangle. From 3.14 on, Python names the callback in its message only, and there is none when a further signal
+    waits at that moment. Then the last wait is told by its trace: it is all C, so nothing but the handler of this
+    script is in there, while the callbacks of Python itself are functions of its library.'''
     trace, files, package = drop.exc_traceback, [], pathlib.Path(api.__file__).parent
     while trace: files, trace = [*files, pathlib.Path(trace.tb_frame.f_code.co_filename)], trace.tb_next
+    unnamed = drop.object is None and not drop.err_msg
     return (any(drop.object is wait or repr(wait) in (drop.err_msg or "") for wait in waits)
-            or any(file.is_relative_to(package) for file in files))
+            or any(file.is_relative_to(package) for file in files)
+            or unnamed and all(file.name == "<string>" for file in files))
 """
 NEEDS_MONITORING = pytest.mark.skipif(os.name == "nt" or not hasattr(sys, "monitoring"),
                                       reason="needs sys.monitoring, of Python 3.12, and the raise of a POSIX system")
@@ -509,7 +514,8 @@ def test_what_python_drops_in_the_last_wait_is_known_for_dropangles(place, error
     """The test above relies on it. Every place is a real one: the callback that a batch registers, with real workers,
     one that is not dropangle's but made in the same way, and one of Python's own. The module of the callback tells
     nothing, as that of the first two is the module of partial. No file of dropangle is in the trace, so the callback
-    itself has to tell, also by its name in a message, which is all that Python 3.14 gives. Nothing here keeps the
+    itself has to tell, also by its name in a message, which is all that Python 3.14 gives. When signals go on, it may
+    give not even that. Each drop is judged in every form that some version of Python gives it. Nothing here keeps the
     batch."""
     assert said_by((EVERYWHERE if "signal" in place else "") + DROPPED + """
 place, error = sys.argv[1], getattr(builtins, sys.argv[2])
@@ -536,18 +542,21 @@ if place == "a WeakSet, by a signal":
     sys.monitoring.set_local_events(4, things._remove.__code__, INSTRUCTION)
     del thing
     sys.monitoring.set_local_events(4, things._remove.__code__, 0)
-def named_only(drop):
-    message = drop.err_msg or f"Exception ignored while calling weakref callback {drop.object!r}"
-    return types.SimpleNamespace(object=None, err_msg=message, exc_traceback=drop.exc_traceback)
-print([d.exc_type.__name__ for d in dropped], len(waits), sum(map(of_dropangle, dropped)),
-      sum(of_dropangle(named_only(d)) for d in dropped),
+def forms(drop):
+    yield drop
+    if drop.object is not None:  # before 3.14
+        message = f"Exception ignored while calling weakref callback {drop.object!r}"
+        yield types.SimpleNamespace(object=None, err_msg=message, exc_traceback=drop.exc_traceback)
+    if "signal" in place:
+        yield types.SimpleNamespace(object=None, err_msg=None, exc_traceback=drop.exc_traceback)
+print([d.exc_type.__name__ for d in dropped], len(waits), {of_dropangle(form) for d in dropped for form in forms(d)},
       sum((getattr(d.object, "__module__", None) or "").startswith("dropangle") for d in dropped))
 while left(): time.sleep(0.01)
 del results
 dropped.clear()  # their traces hold frames
 gc.collect()
 print(batch())
-""", place, error) == [f"['{error}'] 1 {blamed} {blamed} 0", "None"]
+""", place, error) == [f"['{error}'] 1 {{{bool(blamed)}}} 0", "None"]
 
 
 def test_only_files_inside_the_package_are_dropangles():

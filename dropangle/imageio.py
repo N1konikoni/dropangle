@@ -207,7 +207,11 @@ def read_photo(path: str | os.PathLike[str]) -> tuple[NDArray[np.float64], str]:
         copy, digest = _copy(path)
         with copy, Image.open(copy) as im:
             im.seek(0)
-            array = _pil_to_array(ImageOps.exif_transpose(im))
+            if im.format == "TIFF":  # loading turns it upright, and Pillow before 10.1 would then turn it once more
+                im.load()
+            else:
+                im = ImageOps.exif_transpose(im)
+            array = _pil_to_array(im)
     except UnidentifiedImageError:  # its message names the copy
         raise MeasurementError(f"{path}: cannot read the image (cannot identify image file {str(path)!r})") from None
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
