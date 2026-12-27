@@ -278,7 +278,7 @@ if hasattr(sys, "monitoring"):
 DROPPED = """
 import builtins, functools, itertools, pathlib, types, weakref
 
-dropped, waits = [], []
+dropped, waits, finished = [], [], []
 sys.unraisablehook = dropped.append  # in C, as a signal would end a function of Python too
 
 def noting(batch, *args, real=api._Batch.__init__):
@@ -287,17 +287,22 @@ def noting(batch, *args, real=api._Batch.__init__):
 
 api._Batch.__init__ = noting
 
+def to_its_end(step, wait):
+    '''The callback of a batch, which also notes when its wait has come to the end. An exception in there leaves the
+    note out, whatever Python says about it, and whatever else is dropped. It is all C still, so nothing in it lets a
+    handler run that would not run anyway.'''
+    return functools.partial(step, map(finished.append, wait))
+
+api.partial = to_its_end
+
 def of_dropangle(drop):
-    '''Whether Python dropped this exception in the last wait of a batch, told by that very callback, or in code of
-    dropangle. From 3.14 on, Python names the callback in its message only, and there is none when a further signal
-    waits at that moment. Then the last wait is told by its trace: it is all C, so nothing but the handler of this
-    script is in there, while the callbacks of Python itself are functions of its library.'''
+    '''Whether Python names the last wait of a batch as the place where it dropped this exception, or the trace leads
+    into dropangle. From 3.14 on, the name is in the message only, and when a further signal waits at that moment there
+    is no message. So a False is no proof: that the last wait lost nothing is told by finished alone.'''
     trace, files, package = drop.exc_traceback, [], pathlib.Path(api.__file__).parent
     while trace: files, trace = [*files, pathlib.Path(trace.tb_frame.f_code.co_filename)], trace.tb_next
-    unnamed = drop.object is None and not drop.err_msg
     return (any(drop.object is wait or repr(wait) in (drop.err_msg or "") for wait in waits)
-            or any(file.is_relative_to(package) for file in files)
-            or unnamed and all(file.name == "<string>" for file in files))
+            or any(file.is_relative_to(package) for file in files))
 """
 NEEDS_MONITORING = pytest.mark.skipif(os.name == "nt" or not hasattr(sys, "monitoring"),
                                       reason="needs sys.monitoring, of Python 3.12, and the raise of a POSIX system")
@@ -479,7 +484,7 @@ print("ended", os.waitstatus_to_exitcode(status), "parent", len(list(results)), 
 def test_a_flood_of_signals_does_not_get_past_the_end_of_the_workers():
     """As the timer has it, on every version of Python. A few of so many meet a callback of Python's own, for a thread
     that is cleared away. Python drops the exception there, and would say so. Nothing else may be dropped, and nothing
-    of dropangle's, whose last wait is a callback too."""
+    of dropangle's, whose last wait is a callback too: each of them has to come to its end."""
     assert said_by(EVERYWHERE + DROPPED + """
 early = 0
 for number in range(12):
@@ -499,29 +504,28 @@ for number in range(12):
 while left(): time.sleep(0.01)
 print(early, all(ran), len(ran) >= 12)
 print({d.exc_type.__name__ for d in dropped} - {"KeyboardInterrupt"},
-      len(waits), [str(d) for d in dropped if of_dropangle(d)])
-""") == ["0 True True", "set() 12 []"]
+      len(waits), len(finished), [str(d) for d in dropped if of_dropangle(d)])
+""") == ["0 True True", "set() 12 12 []"]
 
 
-@pytest.mark.parametrize("place, error, blamed", [
-    ("the last wait", "KeyboardInterrupt", 1),
-    ("the last wait", "ZeroDivisionError", 1),
-    pytest.param("the last wait, by a signal", "KeyboardInterrupt", 1, marks=NEEDS_MONITORING),
-    ("another callback of that kind", "KeyboardInterrupt", 0),
-    pytest.param("a WeakSet, by a signal", "KeyboardInterrupt", 0, marks=NEEDS_MONITORING),
+@pytest.mark.parametrize("place, error, lost", [
+    ("the last wait", "KeyboardInterrupt", True),
+    ("the last wait", "ZeroDivisionError", True),
+    pytest.param("the last wait, by a signal", "KeyboardInterrupt", True, marks=NEEDS_MONITORING),
+    ("another callback of that kind", "KeyboardInterrupt", False),
+    pytest.param("another wait of that kind, by signals", "KeyboardInterrupt", False, marks=NEEDS_KILL),
+    pytest.param("a WeakSet, by a signal", "KeyboardInterrupt", False, marks=NEEDS_MONITORING),
 ])
-def test_what_python_drops_in_the_last_wait_is_known_for_dropangles(place, error, blamed):
+def test_an_exception_that_python_drops_in_the_last_wait_is_noticed(place, error, lost):
     """The test above relies on it. Every place is a real one: the callback that a batch registers, with real workers,
-    one that is not dropangle's but made in the same way, and one of Python's own. The module of the callback tells
-    nothing, as that of the first two is the module of partial. No file of dropangle is in the trace, so the callback
-    itself has to tell, also by its name in a message, which is all that Python 3.14 gives. When signals go on, it may
-    give not even that. Each drop is judged in every form that some version of Python gives it. Nothing here keeps the
-    batch."""
+    two that are not dropangle's but made in the same way, and one of Python's own. Only the first may count, by the end
+    that it did not come to. Python's word for the place, where it has one, has to agree, as the object or in a message.
+    Nothing here keeps the batch."""
     assert said_by((EVERYWHERE if "signal" in place else "") + DROPPED + """
-place, error = sys.argv[1], getattr(builtins, sys.argv[2])
+place, error, lost = sys.argv[1], getattr(builtins, sys.argv[2]), sys.argv[3] == "True"
 def fault(_): raise error
 if place == "the last wait":  # raises there when the wait is over
-    api.partial = lambda step, wait: functools.partial(step, map(fault, wait))
+    api.partial = lambda step, wait: to_its_end(step, map(fault, wait))
 if place == "the last wait, by a signal":  # sleeps there in a way that a signal can end
     api._naps = lambda: [itertools.starmap(time.sleep, itertools.repeat((0.01,)))]
 results = measure_many(FILES, workers=2)
@@ -535,6 +539,18 @@ if place == "another callback of that kind":
     thing = threading.Lock()
     other = weakref.ref(thing, functools.partial(fault))
     del thing
+if place == "another wait of that kind, by signals":  # so many that Python 3.14 mostly cannot name it
+    for _ in range(30):
+        thing = threading.Lock()
+        other = weakref.ref(thing, functools.partial(next, itertools.starmap(time.sleep, itertools.repeat((0.01,)))))
+        armed.append(True)
+        try:
+            signal.setitimer(signal.ITIMER_REAL, 0.001, 1e-5)
+            del thing
+            while True: time.sleep(1)
+        except KeyboardInterrupt:
+            armed.clear()
+        signal.setitimer(signal.ITIMER_REAL, 0)
 if place == "a WeakSet, by a signal":
     signal.signal(SIGINT, signal.default_int_handler)
     thing = threading.Event()
@@ -542,21 +558,20 @@ if place == "a WeakSet, by a signal":
     sys.monitoring.set_local_events(4, things._remove.__code__, INSTRUCTION)
     del thing
     sys.monitoring.set_local_events(4, things._remove.__code__, 0)
-def forms(drop):
-    yield drop
-    if drop.object is not None:  # before 3.14
+def named(drop):
+    if drop.object is not None:  # before 3.14, which has the message instead
         message = f"Exception ignored while calling weakref callback {drop.object!r}"
         yield types.SimpleNamespace(object=None, err_msg=message, exc_traceback=drop.exc_traceback)
-    if "signal" in place:
-        yield types.SimpleNamespace(object=None, err_msg=None, exc_traceback=drop.exc_traceback)
-print([d.exc_type.__name__ for d in dropped], len(waits), {of_dropangle(form) for d in dropped for form in forms(d)},
-      sum((getattr(d.object, "__module__", None) or "").startswith("dropangle") for d in dropped))
+    if drop.object is not None or drop.err_msg:
+        yield drop
+print({d.exc_type.__name__ for d in dropped}, len(waits), len(finished),
+      {of_dropangle(form) for d in dropped for form in named(d)} - {lost})
 while left(): time.sleep(0.01)
 del results
 dropped.clear()  # their traces hold frames
 gc.collect()
 print(batch())
-""", place, error) == [f"['{error}'] 1 {{{bool(blamed)}}} 0", "None"]
+""", place, error, str(lost)) == [f"{{'{error}'}} 1 {0 if lost else 1} set()", "None"]
 
 
 def test_only_files_inside_the_package_are_dropangles():
