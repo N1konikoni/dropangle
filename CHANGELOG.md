@@ -23,7 +23,8 @@ Corrected:
   ended it. The same applied to `measure_many` with `workers`. The workers of a script no longer write tracebacks when it
   is stopped while they start.
 - TIFF files whose tag asks for a turn or a mirror image were read wrongly with Pillow before 10.1, which had them
-  turned twice. Most were refused. A mirrored one gave the left angle as the right one, without a warning.
+  turned twice. Most were refused. A mirrored one gave the left angle as the right one, without a warning. An
+  orientation that is given only in XMP data still needs Pillow 11.2 or newer.
 - The documentation said that the manual angles of the benchmark had been drawn with circle fits. They were drawn as
   tangents by hand. A study of the difference between them and dropangle has been added. Gravity can account for most of
   its growth with the volume of the drop; the source of the rest is not settled ([accuracy](docs/accuracy.md)).

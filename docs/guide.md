@@ -46,6 +46,9 @@ saved in a folder `photos`, and the files of [docs/examples](examples), saved be
 - Save as PNG, JPEG, BMP or TIFF, 8 to 16 bit, gray or colour. Photos from an iPhone are often HEIC,
   which dropangle does not read. On a Mac, `sips -s format jpeg photo.heic --out photo.jpg` converts
   one; elsewhere, export it as JPEG.
+- A photo that is stored turned is set upright as its orientation tag says. One exception: with a Pillow older than
+  11.2, a TIFF that gives its orientation only in XMP data is measured as it is stored.
+  `python -m pip install --upgrade pillow` solves this.
 
 The substrate may be tilted a few degrees in the photo, and its edge may show a reflection of the
 drop below it. dropangle averages photos larger than 1600 px on a side down to that size before it
