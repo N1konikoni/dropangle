@@ -513,7 +513,7 @@ print({d.exc_type.__name__ for d in dropped} - {"KeyboardInterrupt"},
     ("the last wait", "ZeroDivisionError", True),
     pytest.param("the last wait, by a signal", "KeyboardInterrupt", True, marks=NEEDS_MONITORING),
     ("another callback of that kind", "KeyboardInterrupt", False),
-    pytest.param("another wait of that kind, by signals", "KeyboardInterrupt", False, marks=NEEDS_KILL),
+    pytest.param("another wait of that kind, by two signals", "KeyboardInterrupt", False, marks=NEEDS_KILL),
     pytest.param("a WeakSet, by a signal", "KeyboardInterrupt", False, marks=NEEDS_MONITORING),
 ])
 def test_an_exception_that_python_drops_in_the_last_wait_is_noticed(place, error, lost):
@@ -539,18 +539,26 @@ if place == "another callback of that kind":
     thing = threading.Lock()
     other = weakref.ref(thing, functools.partial(fault))
     del thing
-if place == "another wait of that kind, by signals":  # so many that Python 3.14 mostly cannot name it
-    for _ in range(30):
-        thing = threading.Lock()
-        other = weakref.ref(thing, functools.partial(next, itertools.starmap(time.sleep, itertools.repeat((0.01,)))))
-        armed.append(True)
-        try:
-            signal.setitimer(signal.ITIMER_REAL, 0.001, 1e-5)
-            del thing
-            while True: time.sleep(1)
-        except KeyboardInterrupt:
-            armed.clear()
-        signal.setitimer(signal.ITIMER_REAL, 0)
+if place == "another wait of that kind, by two signals":
+    # Both at once: the first ends the wait, and the second still waits when Python 3.14 asks for the name of the place,
+    # so that it gets none.
+    signal.signal(signal.SIGUSR1, raising_until_caught)
+    begun, thing = [], threading.Lock()
+    sleeps = itertools.starmap(time.sleep, itertools.repeat((0.01,)))
+    other = weakref.ref(thing, functools.partial(next, filter(None, itertools.chain(map(begun.append, [1]), sleeps))))
+    def two_at_once():
+        while not begun: time.sleep(0.01)
+        while not dropped:
+            for number in (signal.SIGALRM, signal.SIGUSR1): signal.pthread_kill(MAIN.ident, number)
+            for _ in range(200):  # and once more only if they came between two sleeps, which Python does not notice
+                if not dropped: time.sleep(0.01)
+    sender = threading.Thread(target=two_at_once)
+    armed.append(True)
+    sender.start()
+    del thing
+    armed.clear()
+    sender.join()
+    assert sys.version_info < (3, 14) or dropped[0].object is None and not dropped[0].err_msg
 if place == "a WeakSet, by a signal":
     signal.signal(SIGINT, signal.default_int_handler)
     thing = threading.Event()
