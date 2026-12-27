@@ -118,6 +118,8 @@ class Outcome:
     right: float = math.nan
     mean: float = math.nan
     uncertainty: tuple[float, float] = (math.nan, math.nan)
+    base_px: float = math.nan
+    fit_rms_px: float = math.nan
     flags: tuple[str, ...] = ()
     scale_px_per_mm: float | None = None
     scale_from: str = ""
@@ -380,6 +382,8 @@ def measure_case(case: Case, method: str, use_scale: bool) -> Outcome:
     return Outcome(case, "ok" if all(sides) else "one side",
                    left=m.left.angle_deg if m.left else math.nan, right=m.right.angle_deg if m.right else math.nan,
                    mean=m.mean_deg, uncertainty=tuple(s.uncertainty_deg if s else math.nan for s in sides),
+                   base_px=math.dist(m.left.contact_xy, m.right.contact_xy) if all(sides) else math.nan,
+                   fit_rms_px=max(s.fit["rms_px"] for s in sides if s),
                    flags=m.all_flags, scale_px_per_mm=m.scale_px_per_mm, scale_from=scale_from,
                    volume_ul=m.volume_ul)
 
@@ -548,6 +552,7 @@ def write_outcomes(outcomes: list[Outcome], path: Path) -> None:
     fields += (["exact_left_deg", "exact_right_deg", "error_left_deg", "error_right_deg"] if exact else
                [f"{p}_{_slug(r)}_deg" for r in refs for p in ("ref", "diff")]
                + ["plausible_low_deg", "plausible_high_deg"])
+    fields += ["base_px", "fit_rms_px"]
     fields += ["scale_px_per_mm", "scale_from", "volume_ul", "dataset_volume_ul", "flags", "gross", "silent", "message"]
     with open(path, "w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fields)
@@ -557,6 +562,7 @@ def write_outcomes(outcomes: list[Outcome], path: Path) -> None:
             row = {"image": c.name, "category": c.category, "scope": "in" if c.in_scope else "out", "status": o.status,
                    "left_deg": o.left, "right_deg": o.right, "mean_deg": o.mean,
                    "left_uncertainty_deg": o.uncertainty[0], "right_uncertainty_deg": o.uncertainty[1],
+                   "base_px": o.base_px, "fit_rms_px": o.fit_rms_px,
                    "scale_px_per_mm": o.scale_px_per_mm, "scale_from": o.scale_from, "volume_ul": o.volume_ul,
                    "dataset_volume_ul": c.volume_ul, "flags": ";".join(o.flags), "gross": int(o.gross),
                    "silent": int(o.silent), "message": o.message}

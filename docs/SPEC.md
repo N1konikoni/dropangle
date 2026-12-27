@@ -73,8 +73,8 @@ Each is checked by the test suite.
 
 - **B1** On the 42 labelled images in `benchmark/`, the `circle` method's mean-angle MAE against the
   manual ImageJ angles is at most 1.0 degree and each side's at most 1.1 degrees; no image fails
-  (`test_benchmark.py`). The manual angles share the circle's gravity bias, so this guards the
-  silhouette, baseline and window, not the absolute angle.
+  (`test_benchmark.py`). The manual angles agree with circles, which leave out gravity, so this guards
+  the silhouette, baseline and window, not the absolute angle.
 - **B2** The six unlabelled images are measured without failure.
 - **B3** Synthetic images with exact angles (tilt up to 5 degrees, blur, noise, an optional
   reflection, foot or needle): `circle` within 1.0 degree on spherical caps from 20 to 160 degrees

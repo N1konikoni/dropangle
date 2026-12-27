@@ -77,7 +77,7 @@ def test_every_block_is_checked():
         assert len(lines) == 1 if block in COMMANDS else all(line.startswith(NOT_RUN) for line in lines)
     texts = [b for b in BLOCKS if b.language == "text"]
     assert len(texts) == sum(b.shown is not None for b in (*COMMANDS, *PYTHON))
-    assert {b.language for b in BLOCKS} <= {"console", "python", "text", "csv"}
+    assert {b.language for b in BLOCKS} <= {"console", "python", "text", "csv", "math"}
     example = (REPO / "docs" / "examples" / "overrides.csv").read_text(encoding="utf-8")
     assert all(b.body == example for b in BLOCKS if b.language == "csv")
 

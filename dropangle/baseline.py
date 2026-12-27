@@ -58,6 +58,16 @@ point when the outline below that height differs from the outline above it by le
 MIRROR_TOLERANCE of how far the outline moves away from it, and the outline there leans at least
 MIRROR_MIN_KINK_DEG from the vertical, so that it has a corner (the equator of an overhanging
 drop is mirror-symmetric too, but smooth)."""
+MIRROR_MIN_CORNER_DEG = 6.0
+"""Near 90 degrees the flanks lean less than that, and the corner is weak. It still tells a reflection from an
+equator, whose outline has no part that grows in proportion to the distance from it (_corner_deg). Of 1,442 images
+without such a reflection, public ones and rendered drops down to 22 px wide, the sharpest reads 3.2 degrees. Near
+90 degrees a drop and its reflection have the outline of a larger, overhanging drop, and nothing in it tells the
+two apart. How near depends on the blur, which takes from the corner: from 84 to 96 degrees in a sharp image, from
+about 78 to 98 with a blur of 1.5 px."""
+MIRROR_MIN_CORNER_PX = 10.0
+"""A weak corner less than this above the lowest point of the flank does not count: far out of focus, the narrow gap
+under an overhanging drop closes in one too (a drop of 163 degrees, blurred over 26 px, read 154)."""
 WEDGE_LOW = 0.06
 WEDGE_DEPTH_PX = 20
 WEDGE_MIN_OVERHANG_PX = 3.0
@@ -68,6 +78,24 @@ the contact line. When both gaps close more than WEDGE_MIN_DROP_PX below the sub
 the baseline runs through their tips. The threshold lies above the 2 to 3 px by which so low a
 level sits inside an ordinary blurred edge, so clean images keep the substrate edge line."""
 WEDGE_ARM = (4.0, 15.0)
+FRONT_EDGE_STEP = 0.02
+FRONT_EDGE_MIN_PX = 5
+FRONT_EDGE_MAX_PX = 200
+"""The front of the drop's base shows below the baseline (front_edge_below) as a step in gray of at least
+FRONT_EDGE_STEP of the contrast, more than FRONT_EDGE_MIN_PX below the line, searched to FRONT_EDGE_MAX_PX.
+Set on 900 rendered images and then counted on 1,979 others: of 107 images off by more than 5 degrees without
+a warning it finds 28, and none of 1,115 that are right within 2 degrees. It finds the ten SOREC renders of a
+camera above the substrate that read more than 6 degrees low, and none of the 48 benchmark photographs."""
+ROWS_BELOW = FRONT_EDGE_MAX_PX + 10
+"""Rows below a region of the image that front_edge_below and soft_edge_excess (SOFT_EDGE_ROWS) read."""
+MIRRORED = 0.95
+MIRROR_STRENGTH = 0.17
+"""A picture that correlates this well with its mirror image about the baseline, with at least this share of the
+contrast below the line, shows a reflection that meets the drop there, so the line lies at the contact line. A line
+that cuts a drop near its widest point is a mirror line too, but what lies below it is not a reflection and has less
+contrast: up to 0.145 on rendered images of a camera that looks down and on those of SOREC, against 0.20 and more for
+reflections of 10 to 60 % of the light. With both conditions, none of 197 rendered drops on such substrates gives a
+false alarm, and 48 of 50 camera images are caught where an edge shows below the line."""
 
 
 def fit_baseline(view: View, silhouette: Silhouette) -> Baseline:
@@ -395,9 +423,88 @@ def _mirror_point(flank: NDArray[np.float64]) -> tuple[float, float] | None:
         above, below = np.interp(plane + d, h, s), np.interp(plane - d, h, s)
         spread = np.sqrt(np.mean((above - at) ** 2))
         asymmetry = np.sqrt(np.mean((above - below) ** 2))
+        if spread < 1.0 or asymmetry >= MIRROR_TOLERANCE * spread or (best and asymmetry / spread >= best[0]):
+            continue
         slope = abs(np.interp(plane + 2.0, h, s) - at) / 2.0
-        kinked = slope >= np.tan(np.radians(MIRROR_MIN_KINK_DEG))
-        symmetric = spread >= 1.0 and asymmetry < MIRROR_TOLERANCE * spread
-        if kinked and symmetric and (best is None or asymmetry / spread < best[0]):
+        if (slope >= np.tan(np.radians(MIRROR_MIN_KINK_DEG))
+                or _corner_deg(d, 0.5 * (above + below) - at) >= MIRROR_MIN_CORNER_DEG):
             best = (asymmetry / spread, float(at), float(plane))
     return None if best is None else best[1:]
+
+
+def _corner_deg(d: NDArray[np.float64], away: NDArray[np.float64]) -> float:
+    """The lean from the vertical with which an outline leaves its mirror plane, from how far it has moved at the
+    distances d: the part in proportion to d, beside the even powers that a smooth outline has."""
+    if len(d) == 0 or d[-1] < MIRROR_MIN_CORNER_PX:
+        return 0.0
+    clear = d >= 2.0  # of the blur that rounds the corner off
+    x = d[clear] / d[-1]
+    return float(np.degrees(np.arctan(abs(np.linalg.lstsq(np.column_stack([x, x**2, x**4]), away[clear],
+                                                          rcond=None)[0][0]) / d[-1])))
+
+
+def front_edge_below(view: View, baseline: Baseline, left: float, right: float, drop_height: float) -> float | None:
+    """How far below the baseline (px) the front of the drop's base shows, or None when it does not.
+
+    A camera that looks down on the substrate sees the far edge of the substrate behind the drop, above the
+    contact line. The line fitted to that edge cuts the drop, and what is left is still the shape of a drop,
+    so nothing in the outline tells. The base of the drop, however, then ends below the line, where drop and
+    substrate differ a little in gray, and nothing changes under the drop at the line itself. An edge that goes
+    on beside the drop belongs to the substrate. left and right are s of the contact points."""
+    smooth, offset = (view.smooth, (0, 0)) if view.around is None else (view.around.smooth, view.around.offset)
+    base = replace(baseline, origin=baseline.origin + offset)
+    level, dark = view.levels
+    contrast = 2.0 * (level - dark)
+    ends = base.to_image(np.array([[left, 0.0], [right, 0.0]]))
+    room = int(min(smooth.shape[0] - 2 - ends[:, 1].max(), FRONT_EDGE_MAX_PX))
+    if room <= 20:
+        return None
+    reach = np.arange(-room, int(0.45 * drop_height) + 1)
+    half = 0.5 * (right - left)
+
+    def steps(s: NDArray[np.float64]) -> NDArray[np.float64]:
+        column = np.median(_columns_at(smooth, base, s, reach), axis=0)
+        step = np.zeros(len(reach))
+        step[3:-3] = np.abs(column[6:] - column[:-6])
+        return step
+
+    look = (reach > reach[0] + 3) & (reach < 0.2 * drop_height)
+    found = []
+    for contact, inward in ((left, 1.0), (right, -1.0)):
+        under = steps(contact + inward * half * np.linspace(0.2, 0.9, 20))
+        beside = steps(contact - inward * half * np.linspace(0.8, 1.3, 26))
+        edge = int(np.flatnonzero(look)[np.argmax(under[look])])
+        found.append((-reach[edge], under[edge], under[np.abs(reach) <= FRONT_EDGE_MIN_PX].max(),
+                      beside[np.abs(reach - reach[edge]) <= FRONT_EDGE_MIN_PX].max()))
+    depth, below, at_line, beside = np.array(found).T
+    if (depth.min() <= FRONT_EDGE_MIN_PX or np.ptp(depth) > 5 or below.min() < FRONT_EDGE_STEP * contrast
+            or at_line.max() > 0.4 * below.min() or beside.max() > 0.5 * below.min()):
+        return None
+    if max(_mirror_match(smooth, base, left, -1.0, contrast), _mirror_match(smooth, base, right, 1.0, contrast)
+           ) >= MIRRORED:
+        return None
+    return float(depth.mean())
+
+
+def _columns_at(smooth: NDArray[np.float64], baseline: Baseline, s: NDArray[np.float64],
+                h: NDArray[np.float64]) -> NDArray[np.float64]:
+    """The gray at every (s, h), as an array of s by h."""
+    xy = baseline.to_image(np.column_stack([np.repeat(s, len(h)), np.tile(h, len(s))]))
+    return ndi.map_coordinates(smooth, xy[:, ::-1].T, order=1, mode="nearest").reshape(len(s), len(h))
+
+
+def _mirror_match(smooth: NDArray[np.float64], baseline: Baseline, contact: float, outward: float,
+                  contrast: float) -> float:
+    """How well the picture around a contact point matches its mirror image about the baseline, or about a line
+    within 3 px of it: the correlation, over 50 px inside to 110 px outside the point and 2 to 24 px from the
+    line, of what changes along the line; -1 where nothing does, or too little below the line (MIRROR_STRENGTH)."""
+    h = np.arange(-27, 28)
+    picture = _columns_at(smooth, baseline, contact + outward * np.arange(-50.0, 111.0, 4.0), h)
+    picture = picture - picture.mean(axis=0)
+    best, away = -1.0, np.arange(2, 25)
+    for plane in range(24, 31):
+        above, below = picture[:, plane + away], picture[:, plane - away]
+        spread = above.std(), below.std()
+        if spread[0] >= 0.02 * contrast and spread[1] >= MIRROR_STRENGTH * spread[0]:
+            best = max(best, float((above * below).mean() / (spread[0] * spread[1])))
+    return best

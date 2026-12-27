@@ -10,6 +10,7 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 from scipy.interpolate import PchipInterpolator
+from scipy.ndimage import uniform_filter1d
 from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
 
@@ -38,6 +39,13 @@ edge)."""
 
 FEW_POINTS = 15
 POOR_FIT_PX = 1.5
+MISFIT_RATIO = 12.0
+MISFIT_NOISE_PX = 0.02
+"""A side is flagged "poor_fit" when the fit misses the outline by more than POOR_FIT_PX (RMS), or when a
+Young-Laplace fit misses it by a bend that noise does not explain (_bend): the drop is then not the
+axisymmetric drop that the fit assumes. The ratio was set on 900 rendered images and then counted on 1,979
+others: it finds all 9 stretched drops that were more than 5 degrees off without a warning, and 2 of 970 images
+that were right."""
 ANGLE_RANGE_DEG = (5.0, 175.0)
 
 GRAVITY_BIAS_WINDOW = (0.05, 0.35)
@@ -57,6 +65,19 @@ the foot top moves by up to 12 px under image noise, and the shape parameter fol
 
 SHAPE_ROOT_BETA = np.r_[np.arange(0.0, 2.0, 0.05), np.arange(2.0, 5.0 + 1e-9, 0.1)]
 """Grid of sqrt(beta) on which shape_gravity fits the fixed Young-Laplace shapes."""
+
+SHAPE_ROOT_BETA_FLAT = np.r_[SHAPE_ROOT_BETA, np.geomspace(5.25, 40.0, 40)]
+"""The grid for drops so flat that their gravity may lie beyond the end of SHAPE_ROOT_BETA, such as 10 uL of
+water at 15 degrees (beta 44) or 5 uL of diiodomethane at 20 degrees (beta 133)."""
+
+SHAPE_END_WEIGHT = 1e-3
+SHAPE_FLAT_BEND = 1.2
+"""shape_gravity tries the longer grid when the shape at the end of the short one is at least SHAPE_END_WEIGHT as
+plausible as the best one. Shapes that flat differ by hundredths of a pixel, so the longer grid counts only when the
+outline follows its best shape as closely as noise allows: when it bends away from it by at most SHAPE_FLAT_BEND times
+the noise (_bend) on both sides. Otherwise, as in haze at the foot of the drop, the fit would follow the disturbance to
+drops of 30 to 100 uL. The difference between the angles from the two grids enters the uncertainty, half of it when the
+longer grid counts and all of it when it does not."""
 
 SHAPE_SSR_SCALE = 128.0
 """shape_gravity scales the sum of squared distances by this times the residual variance: the outline
@@ -84,6 +105,11 @@ which is not known better: surface tension tables and a scale from a nominal dro
 to a percent or worse."""
 
 _SHAPE_MIN_POINTS = 8
+STRAIGHT_PX = 0.05
+"""A flank that bends by less than this between its ends is a straight line, such as the side of a bright patch
+in the drop. No drop shape can be told from it: the radius it gives is a matter of rounding, and so was the angle."""
+NO_FIT_ADVICE = ("check the scale, volume or needle width if one was given, and whether glare or a reflection hides "
+                 "the foot of the drop")
 _SHAPE_FIT_POINTS = 150
 _SHAPE_MIN_RUN = 3
 _SHAPE_FINE_STEP = 0.005
@@ -99,6 +125,8 @@ class _Fit(NamedTuple):
     params: dict[str, float]
     rms_px: float
     contact: Callable[[float], _Contact | None]
+    bottom: float = -math.inf
+    bend: float = 0.0
 
 
 def fit_side(profile: Profile, side: Side, method: Method = "circle", *,
@@ -113,7 +141,8 @@ def fit_side(profile: Profile, side: Side, method: Method = "circle", *,
                    capillary_px, the capillary length sqrt(surface tension / (density * g)) in
                    pixels (math.inf: no gravity).
     The uncertainty is half the range of the angle over nearby windows and baseline offsets of
-    +-max(BASELINE_STEP_PX, baseline.height_sd_px).
+    +-max(BASELINE_STEP_PX, baseline.height_sd_px). A line that passes below the fitted drop counts as
+    180 degrees: the drop then touches it in a point.
     """
     if method not in METHODS:
         raise ValueError(f"unknown method {method!r}; use one of {', '.join(METHODS)}")
@@ -129,12 +158,13 @@ def fit_side(profile: Profile, side: Side, method: Method = "circle", *,
     if n < _MIN_POINTS:
         raise MeasurementError(f"only {n} outline points on the {side} side between h = {lo:.1f} and "
                                f"{hi:.1f} px; the drop is too small or the window too narrow")
-    fit = _fit(method, flank, lo, hi, inward, capillary_px, None)
+    straight = method != "polynomial" and _straight(flank[(flank[:, 1] >= lo) & (flank[:, 1] <= hi)])
+    fit = None if straight else _fit(method, flank, lo, hi, inward, capillary_px, None)
     if fit is None:
-        raise MeasurementError(f"the {method} fit on the {side} side finds no drop shape")
+        raise MeasurementError(f"the {method} fit on the {side} side finds no drop shape; {NO_FIT_ADVICE}")
     found = fit.contact(0.0)
     if found is None:
-        raise MeasurementError(f"the {method} fit on the {side} side does not reach the baseline")
+        raise MeasurementError(f"the {method} fit on the {side} side does not reach the baseline; {NO_FIT_ADVICE}")
     s, t_s, t_h = found
     angle = _angle(found, inward)
 
@@ -146,13 +176,18 @@ def fit_side(profile: Profile, side: Side, method: Method = "circle", *,
                 variants.append(_fit(method, flank, a, b, inward, capillary_px, fit.params))
     step_px = max(BASELINE_STEP_PX, profile.baseline.height_sd_px)
     levels = (-step_px, 0.0, step_px)
-    angles = [_angle(c, inward) for v in variants if v is not None
-              for c in map(v.contact, levels) if c is not None]
+    angles = []
+    for variant in filter(None, variants):
+        for level in levels:
+            if (c := variant.contact(level)) is not None:
+                angles.append(_angle(c, inward))
+            elif level < variant.bottom:
+                angles.append(180.0)
 
     flags = []
     if n < FEW_POINTS:
         flags.append("few_points")
-    if fit.rms_px > POOR_FIT_PX:
+    if fit.rms_px > POOR_FIT_PX or fit.bend > MISFIT_RATIO:
         flags.append("poor_fit")
     if not ANGLE_RANGE_DEG[0] <= angle <= ANGLE_RANGE_DEG[1]:
         flags.append("angle_out_of_range")
@@ -177,12 +212,16 @@ class ShapeGravity(NamedTuple):
     """Gravity fitted to the drop's own outline, for a drop measured without a pixel scale.
 
     capillary_px  capillary length in pixels of the most probable shape (math.inf: spheres).
-    angle_sd_deg  per side, the SD of the side's angle over the plausible capillary lengths:
-                  how far the outline leaves the angle undetermined.
+    angle_sd_deg  per side, the SD of the side's angle over the plausible capillary lengths, combined
+                  with what the angle changes by over half the distance between the capillary lengths
+                  that each flank asks for by itself: how far the outline leaves the angle undetermined.
     """
 
     capillary_px: float
     angle_sd_deg: dict[Side, float]
+
+
+_UNDECIDED = ShapeGravity(math.inf, {"left": math.inf, "right": math.inf})
 
 
 def shape_gravity(profile: Profile, capillary_length_mm: float) -> ShapeGravity:
@@ -194,14 +233,39 @@ def shape_gravity(profile: Profile, capillary_length_mm: float) -> ShapeGravity:
     squared distances, scaled by SHAPE_SSR_SCALE times their variance, to a log-normal prior on the
     drop volume that x implies for a liquid of the given capillary length (SHAPE_VOLUME_PRIOR).
     Its minimum gives capillary_px; exp(-objective) weighs the plausible x for angle_sd_deg.
+
+    The weights assume that a drop's outline departs from the shape at random. The outlines of
+    photographs also depart from it systematically, and then the two flanks, which are two
+    measurements of one gravity, disagree more than the weights allow. Half their disagreement
+    therefore enters angle_sd_deg. The same photographs measured with their scale show that this is
+    the right size (benchmark/gravity_study.py).
     When the outline does not decide (too few points, or Young-Laplace shapes reach the baseline
     only for a sphere, as for small drops near 180 degrees), the drop is taken as a sphere with an
     infinite angle_sd_deg.
     """
-    undecided = ShapeGravity(math.inf, {"left": math.inf, "right": math.inf})
-    curves = _shape_curves(profile, SHAPE_START) or _shape_curves(profile, 0.0)
+    found, end_weight, _ = _shape_gravity(profile, capillary_length_mm, SHAPE_ROOT_BETA)
+    if end_weight < SHAPE_END_WEIGHT:
+        return found
+    flat, _, curves = _shape_gravity(profile, capillary_length_mm, SHAPE_ROOT_BETA_FLAT)
+    x = 1.0 / np.array([found.capillary_px, flat.capillary_px])
+    at_x = {side: c.at(x) for side, c in curves.items()}
+    apart = {side: abs(float(np.diff(angle)[0])) for side, (_, angle) in at_x.items()}
+    fits = [_young_laplace(_upper(profile, side, SHAPE_START), inward, flat.capillary_px, None)
+            for side, inward in (("left", 1.0), ("right", -1.0)) if side in curves]
+    follows = all(fit is not None and fit.bend <= SHAPE_FLAT_BEND for fit in fits)
+    best, share = (flat, 0.5) if follows else (found, 1.0)
+    return best._replace(angle_sd_deg={side: math.hypot(sd, share * apart[side])
+                                       if math.isfinite(apart.get(side, math.nan)) else sd
+                                       for side, sd in best.angle_sd_deg.items()})
+
+
+def _shape_gravity(profile: Profile, capillary_length_mm: float,
+                   roots: NDArray[np.float64]) -> tuple[ShapeGravity, float, dict[Side, _ShapeCurve]]:
+    """shape_gravity on the shapes with these sqrt(beta); how plausible the last one is, relative to the best, 0 where
+    flatter shapes would not reach the baseline; and the fits of each side."""
+    curves = _shape_curves(profile, SHAPE_START, roots) or _shape_curves(profile, 0.0, roots)
     if not curves:
-        return undecided
+        return _UNDECIDED, 0.0, curves
     t_hi = math.log(min(c.x[-1] for c in curves.values()))
     t = np.linspace(t_hi - _SHAPE_X_EFOLDS, t_hi, _SHAPE_X_POINTS)
     x = np.exp(t)
@@ -209,16 +273,18 @@ def shape_gravity(profile: Profile, capillary_length_mm: float) -> ShapeGravity:
     ssr = sum(v[0] for v in at_x.values())
     finite = np.isfinite(ssr)
     if not finite.any():
-        return undecided
+        return _UNDECIDED, 0.0, curves
     count = sum(c.n for c in curves.values())
     ssr_min = float(ssr[finite].min())
     variance = max(ssr_min / max(count - 3 * len(curves) - 1, 1), 1e-12)
     median_ul, log_sd = SHAPE_VOLUME_PRIOR
     log_volume = math.log(volume_px3(profile)) + 3.0 * (t + math.log(capillary_length_mm))
+    prior = 0.5 * ((log_volume - math.log(median_ul)) / log_sd) ** 2
     objective = np.full_like(x, np.inf)
-    objective[finite] = (0.5 * (ssr[finite] - ssr_min) / (variance * SHAPE_SSR_SCALE)
-                         + 0.5 * ((log_volume[finite] - math.log(median_ul)) / log_sd) ** 2)
+    objective[finite] = 0.5 * (ssr[finite] - ssr_min) / (variance * SHAPE_SSR_SCALE) + prior[finite]
     best = int(np.argmin(objective))
+    apart = 0.5 * abs(np.subtract(*(_own_log_x(at_x[side][0], c.n, t, prior) for side, c in curves.items()))
+                      ) if len(curves) == 2 else 0.0
     weight = np.exp(objective[best] - objective)
     sd = {}
     for side, (_, angle) in at_x.items():
@@ -228,8 +294,19 @@ def shape_gravity(profile: Profile, capillary_length_mm: float) -> ShapeGravity:
             continue
         w = weight[ok] / weight[ok].sum()
         mean = float(np.sum(w * angle[ok]))
-        sd[side] = math.sqrt(float(np.sum(w * (angle[ok] - mean) ** 2)))
-    return ShapeGravity(1.0 / float(x[best]), sd)
+        slope = float(np.gradient(angle, t)[best])
+        sd[side] = math.hypot(math.sqrt(float(np.sum(w * (angle[ok] - mean) ** 2))),
+                              slope * apart if math.isfinite(slope) else 0.0)
+    end_weight = float(weight[finite][-1]) if any(c.cut for c in curves.values()) else 0.0
+    return ShapeGravity(1.0 / float(x[best]), sd), end_weight, curves
+
+
+def _own_log_x(ssr: NDArray[np.float64], n: int, t: NDArray[np.float64], prior: NDArray[np.float64]) -> float:
+    """The log x that one flank asks for by itself, by the same rule as both together."""
+    ok = np.isfinite(ssr)
+    low = float(ssr[ok].min())
+    variance = max(low / max(n - 4, 1), 1e-12)
+    return float(t[ok][np.argmin(0.5 * (ssr[ok] - low) / (variance * SHAPE_SSR_SCALE) + prior[ok])])
 
 
 def _reads_flat(flank: NDArray[np.float64], height: float, foot: float | None, inward: float, angle: float) -> bool:
@@ -270,14 +347,14 @@ def _fit(method: Method, flank: NDArray[np.float64], lo: float, hi: float, inwar
          capillary_px: float | None, start: dict[str, float] | None) -> _Fit | None:
     pts = flank[(flank[:, 1] >= lo) & (flank[:, 1] <= hi)]
     if method == "circle":
-        return _circle(pts)
+        return _circle(pts, inward)
     if method == "polynomial":
         return _polynomial(pts)
     assert capillary_px is not None
     return _young_laplace(pts, inward, capillary_px, start)
 
 
-def _circle(pts: NDArray[np.float64]) -> _Fit | None:
+def _circle(pts: NDArray[np.float64], inward: float) -> _Fit | None:
     circle = _fit_circle(pts)
     if circle is None:
         return None
@@ -292,7 +369,8 @@ def _circle(pts: NDArray[np.float64]) -> _Fit | None:
         return s, -orient * dh / r, orient * (s - cs) / r
 
     rms = float(np.sqrt(np.mean((np.hypot(pts[:, 0] - cs, pts[:, 1] - ch) - r) ** 2)))
-    return _Fit({"centre_s": cs, "centre_h": ch, "radius": r}, rms, contact)
+    return _Fit({"centre_s": cs, "centre_h": ch, "radius": r}, rms, contact,
+                bottom=ch - r if orient == -inward else -math.inf)
 
 
 def _fit_circle(pts: NDArray[np.float64]) -> tuple[float, float, float] | None:
@@ -318,6 +396,12 @@ def _fit_circle(pts: NDArray[np.float64]) -> tuple[float, float, float] | None:
     if not np.all(np.isfinite(sol.x)):
         return None
     return float(centre[0] + scale * a), float(centre[1] + scale * b), float(scale * abs(r))
+
+
+def _straight(pts: NDArray[np.float64]) -> bool:
+    """Whether the points bend by less than STRAIGHT_PX between their ends, by the circle through them."""
+    circle = _fit_circle(pts)
+    return circle is None or bool(np.sum(np.ptp(pts, axis=0) ** 2) < 8.0 * STRAIGHT_PX * circle[2])
 
 
 def _polynomial(pts: NDArray[np.float64]) -> _Fit:
@@ -356,9 +440,10 @@ def _shape(beta: float) -> _Shape:
     return _Shape(xz, cKDTree(xz), normal, 0.5 * (xz[1:, 1] + xz[:-1, 1]), phi)
 
 
-def _fit_shape(pts: NDArray[np.float64], shape: _Shape, p0: NDArray[np.float64]) -> tuple[NDArray[np.float64], float]:
+def _fit_shape(pts: NDArray[np.float64], shape: _Shape,
+               p0: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Apex (s, h) and apex radius b that place the fixed shape closest to the points, in the
-    least-squares sense of normal distances; returns the parameters and the RMS distance."""
+    least-squares sense of normal distances; returns the parameters and each point's distance."""
     s, h = pts.T
     last = len(shape.xz) - 2
     memo: dict[tuple[float, ...], tuple[NDArray[np.float64], NDArray[np.float64]]] = {}
@@ -379,7 +464,18 @@ def _fit_shape(pts: NDArray[np.float64], shape: _Shape, p0: NDArray[np.float64])
         return memo[key]
 
     sol = least_squares(lambda p: evaluate(p)[0], p0, jac=lambda p: evaluate(p)[1], method="lm", x_scale="jac")
-    return sol.x, float(np.sqrt(np.mean(sol.fun**2)))
+    return sol.x, sol.fun
+
+
+def _rms(distances: NDArray[np.float64]) -> float:
+    return float(np.sqrt(np.mean(distances**2)))
+
+
+def _bend(distances: NDArray[np.float64]) -> float:
+    """How far the outline bends away from the fitted shape, in units of its noise: the running mean of the distances
+    over about 10 px of outline (RMS), relative to their scatter about it (at least MISFIT_NOISE_PX)."""
+    smooth = uniform_filter1d(distances, 21)
+    return _rms(smooth) / max(float(np.std(distances - smooth)), MISFIT_NOISE_PX)
 
 
 def _nearest_segment(q: NDArray[np.float64], xz: NDArray[np.float64], i: NDArray[np.intp],
@@ -407,27 +503,27 @@ def _young_laplace(pts: NDArray[np.float64], inward: float, capillary_px: float,
         p = np.array([cs, ch + r, r])
         beta = (r / capillary_px) ** 2
         prev: tuple[float, float] | None = None
-        closest: tuple[float, float, NDArray[np.float64], float] | None = None
+        closest: tuple[float, float, NDArray[np.float64], NDArray[np.float64]] | None = None
         for _ in range(_YL_ITERATIONS):
-            p, rms = _fit_shape(pts, _shape(beta), p)
+            p, off = _fit_shape(pts, _shape(beta), p)
             gap = (p[2] / capillary_px) ** 2 - beta
             if abs(gap) <= _YL_BETA_TOL * max(beta, 1e-3):
                 break
             if closest is None or abs(gap) < abs(closest[1]):
-                closest = (beta, gap, p, rms)
+                closest = (beta, gap, p, off)
             step = gap
             if prev is not None and gap != prev[1]:
                 step = -gap * (beta - prev[0]) / (gap - prev[1])
             prev = (beta, gap)
             beta = max(beta + step, 0.0)
         else:
-            beta, gap, p, rms = closest
+            beta, gap, p, off = closest
             if abs(gap) > 2.0 * _YL_CAPILLARY_TOL * max(beta, 1e-3):
                 return None
     else:
         beta = start["beta"]
         p0 = np.array([start["apex_s"], start["apex_h"], start["apex_radius"]])
-        p, rms = _fit_shape(pts, _shape(beta), p0)
+        p, off = _fit_shape(pts, _shape(beta), p0)
     s0, h0, b = (float(v) for v in p)
     if not (b > 0 and np.all(np.isfinite(p))):
         return None
@@ -442,17 +538,20 @@ def _young_laplace(pts: NDArray[np.float64], inward: float, capillary_px: float,
         phi = float(np.interp(zc, shape.z_mid, shape.phi_mid))
         return s0 + outward * b * float(np.interp(zc, z, x)), inward * math.cos(phi), math.sin(phi)
 
-    return _Fit({"apex_s": s0, "apex_h": h0, "apex_radius": b, "beta": beta}, rms, contact)
+    return _Fit({"apex_s": s0, "apex_h": h0, "apex_radius": b, "beta": beta}, _rms(off), contact,
+                bottom=h0 - b * float(z[-1]), bend=_bend(off))
 
 
 class _ShapeCurve(NamedTuple):
     """One flank's fit over the shape grid: x = sqrt(beta) / b on a fine grid (non-decreasing),
-    with the sum of squared distances and the angle at the baseline there."""
+    with the sum of squared distances and the angle at the baseline there. cut: the curve ends because the
+    grid does, not because flatter shapes no longer reach the baseline."""
 
     x: NDArray[np.float64]
     ssr: NDArray[np.float64]
     angle: NDArray[np.float64]
     n: int
+    cut: bool
 
     def at(self, x: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """(ssr, angle) at x, nan outside the curve."""
@@ -461,48 +560,53 @@ class _ShapeCurve(NamedTuple):
                      for v in (self.ssr, self.angle))
 
 
-def _shape_curves(profile: Profile, start: float) -> dict[Side, _ShapeCurve]:
+def _upper(profile: Profile, side: Side, start: float) -> NDArray[np.float64]:
+    """The flank from start * H, or the foot top if that is higher, up to the apex."""
+    flank = profile.flank(side)
+    lo = max(profile.foot_h.get(side) or 0.0, MIN_START_PX, start * profile.apex_h)
+    return flank[(flank[:, 1] >= lo) & (flank[:, 1] <= profile.apex_h)]
+
+
+def _shape_curves(profile: Profile, start: float, roots: NDArray[np.float64]) -> dict[Side, _ShapeCurve]:
     curves = {}
     for side in ("left", "right"):
-        flank = profile.flank(side)
-        lo = max(profile.foot_h.get(side) or 0.0, MIN_START_PX, start * profile.apex_h)
-        pts = flank[(flank[:, 1] >= lo) & (flank[:, 1] <= profile.apex_h)]
-        curve = _shape_curve(pts) if len(pts) >= _SHAPE_MIN_POINTS else None
+        pts = _upper(profile, side, start)
+        curve = _shape_curve(pts, roots) if len(pts) >= _SHAPE_MIN_POINTS else None
         if curve is not None:
             curves[side] = curve
     return curves
 
 
-def _shape_curve(pts: NDArray[np.float64]) -> _ShapeCurve | None:
-    """Fits over SHAPE_ROOT_BETA, each starting from the previous one; the longest run of grid
+def _shape_curve(pts: NDArray[np.float64], roots: NDArray[np.float64]) -> _ShapeCurve | None:
+    """Fits over the shapes with sqrt(beta) in roots, each starting from the previous one; the longest run of grid
     points where the fit and its angle at the baseline exist, refined with PCHIP. The fits use
     at most about _SHAPE_FIT_POINTS evenly spaced points; their mean squared distance stands for
     all the points."""
     n = len(pts)
     pts = pts[::max(1, -(-n // _SHAPE_FIT_POINTS))]
-    circle = _fit_circle(pts)
-    if circle is None:
+    if _straight(pts):
         return None
+    circle = _fit_circle(pts)
     cs, ch, r = circle
     p = np.array([cs, ch + r, r])
-    rows = np.full((len(SHAPE_ROOT_BETA), 3), np.nan)
-    for k, root_beta in enumerate(SHAPE_ROOT_BETA):
+    rows = np.full((len(roots), 3), np.nan)
+    for k, root_beta in enumerate(roots):
         shape = _shape(float(root_beta * root_beta))
-        q, rms = _fit_shape(pts, shape, p)
+        q, off = _fit_shape(pts, shape, p)
         if not (np.all(np.isfinite(q)) and q[2] > 0):
             continue
         p = q
         zc = q[1] / q[2]
         angle = (math.degrees(float(np.interp(zc, shape.z_mid, shape.phi_mid)))
                  if 0.0 < zc <= shape.xz[-1, 1] else math.nan)
-        rows[k] = rms * rms * n, q[2], angle
+        rows[k] = np.mean(off**2) * n, q[2], angle
     valid = np.flatnonzero(np.isfinite(rows).all(axis=1))
     if len(valid) < _SHAPE_MIN_RUN:
         return None
     run = max(np.split(valid, np.flatnonzero(np.diff(valid) > 1) + 1), key=len)
     if len(run) < _SHAPE_MIN_RUN:
         return None
-    u = SHAPE_ROOT_BETA[run]
+    u = roots[run]
     fine = np.linspace(u[0], u[-1], int(round((u[-1] - u[0]) / _SHAPE_FINE_STEP)) + 1)
     ssr, b, angle = (PchipInterpolator(u, rows[run, k])(fine) for k in range(3))
-    return _ShapeCurve(np.maximum.accumulate(fine / b), ssr, angle, n)
+    return _ShapeCurve(np.maximum.accumulate(fine / b), ssr, angle, n, cut=bool(run[-1] == len(roots) - 1))

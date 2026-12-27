@@ -25,7 +25,7 @@ PHOTOS = REPO / "benchmark" / "images"
 SAMPLES = (
     ("clean", "al-8ul-2.png", ("--volume-ul", "8")),
     ("edge", "al-12ul-4.png", ("--volume-ul", "12")),
-    ("gravity", "al-4ul-6.png", ()),
+    ("gravity", "al-8ul-8.png", ()),
 )
 """The examples of the page: name, photo and options. page.js says what each shows; the last two give a warning."""
 

@@ -90,10 +90,10 @@ def test_examples_show_what_their_texts_say():
     assert found["edge"]["warnings"] == ["baseline_sides_disagree"]
     assert found["gravity"]["warnings"] == ["left:gravity_uncertain"] and found["gravity"]["sizes"] is None
     photo = next(photo for name, photo, _ in build.SAMPLES if name == "gravity")
-    assert app.run(IMAGES / photo, ["--volume-ul", "4"])["drops"][0]["warnings"] == []
+    assert app.run(IMAGES / photo, ["--volume-ul", "8"])["drops"][0]["warnings"] == []
     for language in LANGUAGES:
         assert set(_texts(language, "readings")) == set(found)
-        assert re.findall(r" 4 | 4，", _texts(language, "readings")["gravity"])
+        assert re.findall(r" 8 | 8，", _texts(language, "readings")["gravity"])
 
 
 def _photos_that_fail(folder) -> dict[str, tuple[str, list[str]]]:

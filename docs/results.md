@@ -46,7 +46,8 @@ at the top lists the [warnings](#warnings) of the photo, a gray one its [notes](
 Each side has its own, for example `77.15 ± 0.83`. dropangle repeats the fit with slightly different parts of
 the outline and with the substrate line a little higher and lower, by 1 px or more where the line is
 doubtful. Half the range of the angles is the uncertainty. When gravity's effect was estimated from the
-drop's shape, the doubt about it is added.
+drop's shape, the doubt about it is added. [Method](method.md#the-uncertainty) has the details, and a table of what
+it does not cover.
 
 This tells you how stable the result is. It does not contain errors that the photo does not show, such as a
 camera that looks down or a wrong liquid.
@@ -66,10 +67,11 @@ in `left:uncertain`.
 | `gravity_uncertain` | without a volume or scale, the shape alone does not fix gravity's effect, which leaves the angle uncertain by more than 2°; give a volume or a scale |
 | `gravity_bias` | `circle` only: gravity flattens this drop, so the circle reads low; use `auto` |
 | `large_foot` | the flatter foot of the outline is taller than 24 % of the drop; the angle right at the substrate may differ a lot |
-| `poor_fit` | the fit misses the outline by more than 1.5 px |
+| `poor_fit` | the fit misses the outline by more than 1.5 px, or bends away from it more than noise explains; the drop may not be round seen from above, or the liquid or the size you gave may be wrong |
 | `few_points` | the fit has fewer than 15 points |
 | `angle_out_of_range` | the angle is below 5° or above 175° |
 | `near_border` | the drop ends within 5 % of the image width from the border |
+| `edge_below_baseline` | an edge shows under the drop, below the line, so the line may be in the wrong place. Mostly the camera looks down on the substrate: the line is then its far edge, and the angles are too low. Below a drop with a dark reflection the line can also be too low, and the angles too high. Level the camera, or give the line yourself |
 | `baseline_residual` | the substrate edge is not straight; its points lie more than 2 px from the line |
 | `baseline_sides_disagree` | the substrate left and right of the drop gives two different lines, more than 10 px apart at the drop's centre |
 | `baseline_one_side` | dropangle found the substrate edge on one side only; the angle on the other side can be off by more than its uncertainty |
@@ -78,7 +80,7 @@ in `left:uncertain`.
 | `roi_moves_baseline` | the line comes from your region alone, because the line of the whole photo did not work there |
 | `larger_drop_cut` | a larger object is cut by the frame or your region; the angles belong to the smaller, whole drop |
 | `near_neighbour` | `--all-drops`: a neighbour leaves too little substrate beside this drop |
-| `size_impossible` | the drop comes out taller than any drop of the liquid (water unless you name one) can stand; the scale, the volume or the needle width is wrong. A smaller mistake gives no warning |
+| `size_impossible` | the drop comes out taller than any drop of the liquid (water unless you name one) can stand; the scale, the volume or the needle width is wrong. A smaller mistake gives `poor_fit` or no warning |
 | `scales_disagree` | `--all-drops` with `--volume-ul`: the drops cannot all have this volume, so sizes and angles are off |
 
 ## Notes
@@ -116,6 +118,17 @@ kinds in Python.
 | `base_width_mm`, `height_mm`, `volume_ul` | the size of the drop, when there is a scale |
 | `flags` | warnings and notes, separated by `;` |
 | `error` | why the photo failed; empty when it was measured |
+| `warnings` | the warnings alone. Filter on this column to find the photos to look at |
+| `left_rms_px`, `right_rms_px` | how far the outline lies from the fitted curve (RMS), in pixels |
+| `density_kg_m3`, `surface_tension_mn_m` | the properties of the liquid that the fit used; `nan` for `circle` and `polynomial` |
+| `roi`, `baseline_points` | the region and the line you gave, as `x0 y0 x1 y1` and `xa ya xb yb`; empty when you gave none. With `--all-drops`, `roi` is the part of the photo around the drop that dropangle measured it in |
+| `image_width`, `image_height`, `image_sha256` | the size of the photo in pixels, and the SHA-256 of the bytes that were measured, to tell which file it was. When a file is replaced while a run lasts, both the angles and the SHA-256 are those of the photo that was read |
+| `dropangle_version` | the version that measured it |
+
+The columns from `warnings` on came with version 1.1.0, after those that were there before.
+
+With the photo and its row you can repeat a measurement: install the version named, and give the same liquid, scale,
+region and line, or `--all-drops` for a drop of several. The same photo gives the same angles every time.
 
 ## In a report
 
@@ -124,7 +137,7 @@ one drop. In Excel, `=AVERAGE(...)` and `=STDEV.S(...)` over the column `mean_de
 for a reason you can name, such as a line in the wrong place, and say how many you left out.
 
 Say how the angles were made, for example: "Static contact angles of water (8 µL, n = 10) were measured with
-dropangle 1.0.0 (Young-Laplace fit) and are given as mean ± standard deviation." On photographs, dropangle
+dropangle 1.1.0 (Young-Laplace fit) and are given as mean ± standard deviation." On photographs, dropangle
 differs from other methods by [2 to 5° on average](accuracy.md#photographs), and by more in glare. Do not
 interpret smaller differences to values from another instrument.
 
@@ -143,7 +156,7 @@ print(m.liquid.name, m.scale_px_per_mm, m.volume_ul)
 
 ```text
 78.91 () ('gravity_unknown',)
-78.53 ± 1.13
+78.53 ± 1.16
 water (20 C) None None
 ```
 

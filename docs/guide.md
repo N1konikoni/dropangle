@@ -11,6 +11,7 @@
 - [Pick the region and the line with the mouse](#pick-the-region-and-the-line-with-the-mouse)
 - [Several drops in one photo](#several-drops-in-one-photo)
 - [Many photos](#many-photos)
+- [Check a batch](#check-a-batch)
 - [Python](#python)
 - [Scripts](#scripts)
 
@@ -22,10 +23,22 @@ saved in a folder `photos`, and the files of [docs/examples](examples), saved be
 
 ## Take the photo
 
-- Light the drop from behind: a dark drop in front of an even, bright background.
-- Level the camera with the substrate, so that you see the substrate's edge and not its top. A camera
-  that looks down makes the angles read low, mostly without a warning:
-  [by up to 7° at 2° of tilt](accuracy.md#a-camera-that-looks-down).
+- Light the drop from behind: a dark drop in front of an even, bright background. Keep the background just below
+  white. In an overexposed photo the light eats into the edge of the drop.
+- Level the camera with the substrate, so that you see the substrate's edge and not its top. This matters most: a
+  camera that looks down makes the angles read low,
+  [by up to 7° at 2° of tilt](accuracy.md#a-camera-that-looks-down), and dropangle notices it only when the
+  front of the drop's base can be told from the substrate. To level it, lower the camera until the top of the
+  substrate just disappears.
+- Put the drop near the front edge of the substrate, or use a narrow substrate. The less of the substrate lies
+  behind the drop, the less a small tilt matters.
+- Focus on the outline of the drop, and make the drop 200 px wide or more. One pixel then matters little.
+- Look at the foot of the drop. If glare or a bright band hides it, move the lamp until the drop is dark down
+  to the substrate.
+- Do not move the camera or the zoom during a series, and take a photo of something of known width with the same
+  setting. That gives the scale.
+- Take every photo the same short time after the drop has settled. Small drops of water evaporate, and their angle
+  falls.
 - Show the whole drop and at least 80 px of bare substrate on each side of it, or 15 % of the drop's
   base for a base wider than 530 px. dropangle fits the substrate line there.
 - A dispensing needle above or in the drop may stay in the photo. dropangle leaves it out of the
@@ -75,8 +88,8 @@ Without any of them, dropangle estimates gravity's effect from the shape of the 
 images of Alkhalid, the average error is 0.24° that way and 0.20° with the scale.
 
 Compare the volume and the base width in the results with your drop. A scale that is off gives wrong sizes and an
-angle a few degrees off, and a warning only when no drop could be that tall: with 80 instead of 133 pixels per
-millimetre, the drop of the example reads 82.1° and 36 µL.
+angle a few degrees off, and a warning only when it is far off: with 80 instead of 133 pixels per
+millimetre, the drop of the example reads 82.1° and 36 µL, still without a warning.
 
 The volume does not have to be exact for the angle. The drop of the example reads 77.5° with its 8 µL,
 76.6° with 4 µL and 79.1° with 16 µL. The sizes, of course, follow the volume you give.
@@ -91,13 +104,16 @@ $ dropangle measure photos/al-8ul-2.png --volume-ul 8 --liquid diiodomethane
 
 ```text
 image            left   unc    right   unc     mean  base_mm  height_mm   vol_ul  warnings
-al-8ul-2.png    86.94   3.8    87.39   3.2    87.16    3.757      1.319    8.000
+al-8ul-2.png    86.94   3.8    87.39   3.2    87.16    3.757      1.319    8.000  left:poor_fit, right:poor_fit
 1 of 1 images measured; angles in degrees, method auto, for diiodomethane (20 C)
 ```
 
-This photo shows a water drop, for which 77.5° is the right reading. dropangle has no way to tell that
-the name is wrong, and **gives no warning**. The error is this large only when you give a volume, a scale
-or a needle width. Without them the same photo reads 78.9° as water and 79.0° as diiodomethane.
+This photo shows a water drop, for which 77.5° is the right reading. The warning `poor_fit` says that no drop of
+diiodomethane has this shape and size. Do not count on it: the shape gives a wrong name away only when the drop is
+large and the liquids differ much. Of the 48 photographs of this repository, 45 carry a warning when they are
+measured as diiodomethane, but only 9 as formamide, no more than as water. The error is this large only when you
+give a volume, a scale or a needle width. Without them the same photo reads 78.9° as water and 79.0° as
+diiodomethane.
 
 | name | density, kg/m³ | surface tension, mN/m |
 |---|---|---|
@@ -175,7 +191,7 @@ $ dropangle measure photos/al-8ul-2.png --roi 400 380 1080 760 --baseline 400 64
 
 ```text
 image            left   unc    right   unc     mean  warnings
-al-8ul-2.png    78.53   1.1    79.28   0.8    78.90
+al-8ul-2.png    78.53   1.2    79.28   0.9    78.90
 no pixel scale: gravity was fitted to each drop's shape and no sizes are given; --scale, --volume-ul or --needle-mm add them
 1 of 1 images measured; angles in degrees, method auto, for water (name another with --liquid)
 ```
@@ -205,8 +221,8 @@ $ dropangle measure photos --overrides overrides.csv
 
 ```text
 image              left   unc    right   unc     mean  warnings
-al-8ul-2.png      78.53   1.1    79.28   0.8    78.90
-cfrp-4ul-3.png    73.45   1.3    74.35   1.3    73.90
+al-8ul-2.png      78.53   1.2    79.28   0.9    78.90
+cfrp-4ul-3.png    73.45   1.4    74.35   1.5    73.90
 no pixel scale: gravity was fitted to each drop's shape and no sizes are given; --scale, --volume-ul or --needle-mm add them
 2 of 2 images measured; angles in degrees, method auto, for water (name another with --liquid)
 ```
@@ -251,8 +267,8 @@ $ dropangle measure two-drops.png --all-drops
 
 ```text
 image                left   unc    right   unc     mean  warnings
-two-drops.png#1     77.95   1.2    79.64   0.8    78.79
-two-drops.png#2     78.53   1.1    79.30   0.8    78.91
+two-drops.png#1     77.95   1.3    79.64   1.0    78.79
+two-drops.png#2     78.53   1.2    79.30   0.9    78.91
 no pixel scale: gravity was fitted to each drop's shape and no sizes are given; --scale, --volume-ul or --needle-mm add them
 2 of 2 drops measured in 1 images; angles in degrees, method auto, for water (name another with --liquid)
 ```
@@ -280,6 +296,23 @@ photographs of this repository took about 28 s one at a time and about 12 s four
 
 If you stop a run with Ctrl-C, the CSV keeps the photos measured so far.
 
+## Check a batch
+
+You need not look at every photo with the same care. Open the CSV and go through these in order:
+
+1. **`error`**: the photos that were not measured, with the reason. [When a photo fails](#when-a-photo-fails) says
+   what to do.
+2. **`warnings`**: sort by this column and look at the overlay picture of each photo that has one.
+   [Results](results.md#warnings) explains them.
+3. **The volume.** With `--scale` or `--needle-mm`, compare `volume_ul` with the volume you dispensed. With
+   `--volume-ul` and a camera that did not move, compare `scale_px_per_mm` between the photos. A drop that is cut off
+   by a wrong substrate line loses volume, and this is the only sign of it when the edge of the substrate hides the
+   foot of the drop. On rendered images with exact volumes, a difference of more than 10 % found 19 of 29 such
+   cases, but also 73 of 1,010 images whose angles were right. Allow for the error of your pipette, too.
+4. **The spread.** Look at the photos whose angles lie far from the others of the same surface.
+
+To take out photos, name the reason. An angle that does not fit the others is not one.
+
 ## Python
 
 `measure` takes a file path or an image array and returns a `Measurement`. When it cannot measure, it
@@ -297,8 +330,8 @@ dropangle.plot(m, "photos/al-8ul-2.png").figure.savefig("al-8ul-2_overlay.png")
 ```
 
 ```text
-left 78.53 ± 1.13 degrees, contact point (502.6, 645.4)
-right 79.28 ± 0.84 degrees, contact point (970.6, 641.9)
+left 78.53 ± 1.16 degrees, contact point (502.6, 645.4)
+right 79.28 ± 0.88 degrees, contact point (970.6, 641.9)
 ```
 
 `measure_many` measures files and folders. It gives a `Measurement` or a `Failure` for each photo and
@@ -322,6 +355,44 @@ if __name__ == "__main__":
 al-8ul-2.png 78.9
 cfrp-4ul-3.png 73.9
 ```
+
+`measure_many` measures while you ask for its results. When a `for` loop directly over it has run to the end, the
+workers have ended. To stop earlier, close it. `break` alone is not enough: as long as something keeps the generator,
+such as a variable or an error that is being handled, the workers wait, and you can go on with the next result. A loop
+over `zip(names, results)` can leave it open too, because it may not ask for the end. `contextlib.closing` closes it
+however the block is left, by `break`, by an error or by Ctrl-C:
+
+```python
+import contextlib
+
+import dropangle
+
+if __name__ == "__main__":
+    with contextlib.closing(dropangle.measure_many("photos", workers=2)) as results:
+        for r in results:
+            if isinstance(r, dropangle.Measurement) and not r.warnings:
+                print("first without a warning:", r.source)
+                break
+```
+
+```text
+first without a warning: al-8ul-2.png
+```
+
+Closing lets the workers finish the few photos already handed to them, and then they end before your program goes on.
+Ctrl-C has the same effect while the main thread waits for a result. When it comes in your own code, between two
+results, the batch stays open until it is closed, which `closing` does. Ask for the results and close the batch in the
+same thread.
+
+This was tested only with CPython, the usual Python, and relies on it. In rare cases your program goes on while workers
+still run, for example:
+
+- Ctrl-C interrupts the clean-up while your program keeps internal objects of Python, such as those that
+  `gc.get_referents` or `gc.get_objects` return.
+- The batch is closed when Python's recursion limit is reached, and something, such as a debugger, keeps the
+  generator's frame. In Python 3.11, or when your program has raised the limit, the limit alone can be enough.
+
+In the tests the workers then ended by themselves, at the latest when those objects or that frame were let go of.
 
 `measure_drops` measures every drop in a photo, and `measure_many(..., all_drops=True)` does so for a
 batch:

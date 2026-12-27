@@ -107,7 +107,17 @@ def test_too_small_image_is_named(tmp_path):
         read_gray(path)
 
 
-@pytest.mark.parametrize("dtype, top", [(np.uint8, 255), (np.uint16, 65535), (np.int32, 2**31 - 1)])
+@pytest.mark.parametrize("dtype, peak, top", [
+    (np.int64, 250, 255), (np.int32, 900, 1023), (np.uint32, 60000, 65535), (np.int32, 2**31 - 1, 2**31 - 1),
+    (np.int16, 250, 255), (np.int16, 4000, 4095), (np.int16, 32000, 32767),
+    (np.int64, 10**12, 2**63 - 1)])
+def test_as_gray_reads_wide_integers_by_the_data_they_hold(dtype, peak, top):
+    """8-bit pixels become int64 when one computes with them; they used to come out almost black."""
+    image = np.full((70, 70), peak, dtype=dtype)
+    assert as_gray(image)[0, 0] == pytest.approx(peak / top)
+
+
+@pytest.mark.parametrize("dtype, top", [(np.uint8, 255), (np.uint16, 65535)])
 def test_as_gray_scales_integers_by_their_maximum(dtype, top):
     image = np.full((70, 70), 100, dtype=dtype)
     image[0, 0] = min(np.iinfo(dtype).max, 60000)
@@ -256,3 +266,11 @@ def test_a_subfolder_that_is_named_too_is_not_reported_as_left_out(tmp_path):
     assert "1 subfolder (day2)" in find_images([tmp_path]).left_out()
     found = find_images([tmp_path, tmp_path / "day2"])
     assert found.left_out() == "" and [p.name for p in found.images] == ["a.png", "b.png"]
+
+
+def test_an_image_too_large_to_be_safe_is_refused(tmp_path, monkeypatch):
+    """Pillow refuses files that would fill the memory with an error of its own kind."""
+    Image.new("L", (300, 300), 200).save(tmp_path / "huge.png")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+    with pytest.raises(MeasurementError, match="huge.png"):
+        read_gray(tmp_path / "huge.png")

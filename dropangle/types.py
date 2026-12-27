@@ -254,6 +254,10 @@ class Measurement:
     drop_index       1, 2, ... from the left when measured by measure_drops, else None.
     liquid           the liquid whose density and surface tension the method used; None when it uses
                      neither (circle and polynomial).
+    image_size       (width, height) of the image file or array, upright, in its own pixels.
+    image_sha256     SHA-256 of the bytes of the image file that were measured, to find the photo a result came
+                     from; None for an array.
+    baseline_points  the baseline the caller gave, or None.
     """
 
     source: str
@@ -272,6 +276,9 @@ class Measurement:
     roi: Roi | None = None
     drop_index: int | None = None
     liquid: Liquid | None = None
+    image_size: tuple[int, int] | None = None
+    image_sha256: str | None = None
+    baseline_points: BaselinePoints | None = None
 
     @property
     def grid(self) -> Grid:

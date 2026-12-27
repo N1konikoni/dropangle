@@ -34,21 +34,23 @@ the difference:
 | Water, 59 to 79°, in this repository | 42 of 42 | 2.3° from angles drawn by hand in ImageJ (0.8° with `--method circle`, whose settings were chosen on these photos) |
 | Water and diiodomethane, various solids (Haze) | 196 of 267; most others show several drops | 5.3° from ImageJ's ellipse fit |
 | Four liquids on POM and PTFE | 92 of 96 | 5.2° from a goniometer |
-| Water, mostly 90 to 180°, the foot of the drop in glare (Paired) | 69 of 80 | 12.5° from the program SmartDrop |
+| Water, mostly 90 to 180°, the foot of the drop in glare (Paired) | 69 of 80 | 12.4° from the program SmartDrop |
 
-On photographs the difference is often larger than the stated uncertainty. Angles drawn by hand or with
-circles leave out the effect of gravity, which explains part of it.
-[Accuracy](https://github.com/N1konikoni/dropangle/blob/main/docs/accuracy.md) has the results by angle, the
-reasons for the differences and every known weak spot.
+On photographs the difference is often larger than the stated uncertainty. In the first row it grows with
+the volume of the drop. Gravity can account for most of that growth: the angles drawn by hand agree with circles, which
+leave gravity out. Where the rest comes from is not settled, and errors of dropangle are not ruled out.
+[Accuracy](https://github.com/N1konikoni/dropangle/blob/main/docs/accuracy.md) has the results by angle, what is known
+about the differences and every known weak spot.
 
 ## When not to trust it
 
 These cases can give a wrong angle **without a warning**:
 
 - **The camera looks down on the substrate.** Most angles then read low, by up to 7° at 2° of camera tilt and
-  by 22 to 29° at 6°.
-- **You named the wrong liquid,** or none: the default is water. With a known volume, one drop reads 77.5° as
-  water and 87.2° as diiodomethane.
+  by 22 to 29° at 6°. The warning comes only when the front of the drop's base can be seen.
+- **You named the wrong liquid,** or none: the default is water. On 24 photographs of small drops of diiodomethane
+  with a known volume, taking them for water moved the angle by 3.5° on average, without a new warning. Only when the
+  drop is large and the liquids differ much does a warning come.
 - **You drew the substrate line by hand** on a photo that shows no substrate edge to check it against.
 - **Glare hides the foot of the drop, or the drop is translucent.** Most such results carry a warning, but not
   all. One public photograph reads 18° low without one.
@@ -83,8 +85,8 @@ $ dropangle measure photos --out results.csv --overlays overlays
 
 ```text
 image              left   unc    right   unc     mean  warnings
-al-8ul-2.png      78.53   1.1    79.28   0.8    78.91
-cfrp-4ul-3.png    73.45   1.3    74.35   1.3    73.90
+al-8ul-2.png      78.53   1.2    79.28   0.9    78.91
+cfrp-4ul-3.png    73.45   1.4    74.35   1.5    73.90
 no pixel scale: gravity was fitted to each drop's shape and no sizes are given; --scale, --volume-ul or --needle-mm add them
 2 of 2 images measured; angles in degrees, method auto, for water (name another with --liquid); results in results.csv; overlays in overlays
 ```
@@ -136,8 +138,10 @@ reasons to doubt it: none found
   each warning and each CSV column mean, and how to report an angle.
 - [Surface free energy](https://github.com/N1konikoni/dropangle/blob/main/docs/surface-energy.md): OWRK,
   Wu, van Oss-Chaudhury-Good and Neumann.
-- [Accuracy](https://github.com/N1konikoni/dropangle/blob/main/docs/accuracy.md): all test results, and
-  how to repeat them.
+- [Method](https://github.com/N1konikoni/dropangle/blob/main/docs/method.md): how it works, and why it is done
+  that way.
+- [Accuracy](https://github.com/N1konikoni/dropangle/blob/main/docs/accuracy.md): all test results, a
+  comparison with other programs, and how to repeat the tests.
 - [Changelog](https://github.com/N1konikoni/dropangle/blob/main/CHANGELOG.md)
 
 If an angle looks wrong, please

@@ -30,16 +30,17 @@ pytestmark = pytest.mark.skipif(not FETCHED, reason="public datasets not fetched
 @dataclass(frozen=True)
 class Target:
     """In-scope limits. mae: per side against the exact angle, or, with a reference, of the mean
-    angle against it; failed: images that may fail to measure."""
+    angle against it; failed: images that may fail to measure; bias: the size of the mean error."""
 
     mae: float
     failed: int
     reference: str | None = None
+    bias: float | None = None
 
 
 TARGETS = {
-    ("sorec", "auto"): Target(mae=0.65, failed=0),
-    ("alkhalid", "auto"): Target(mae=0.25, failed=1),
+    ("sorec", "auto"): Target(mae=0.65, failed=0, bias=0.1),
+    ("alkhalid", "auto"): Target(mae=0.25, failed=1, bias=0.1),
     ("haze", "auto"): Target(mae=5.35, failed=71, reference="ImageJ ellipse"),
     ("paired", "auto"): Target(mae=12.5, failed=11, reference="SmartDrop"),
     ("pompffe", "auto"): Target(mae=5.25, failed=4, reference="goniometer, mean of 12 drops"),
@@ -92,7 +93,8 @@ def test_in_scope_targets(evaluation) -> None:
                    and r["table"] in ("accuracy", "agreement") and r.get("reference") == target.reference)
         print(f"{dataset} {method}{f' vs {target.reference}' if target.reference else ''}: "
               f"MAE {row['mae']:.2f} (target {target.mae}), failed {row['failed']} (target {target.failed})")
-        if not (row["mae"] <= target.mae and row["failed"] <= target.failed):
+        if not (row["mae"] <= target.mae and row["failed"] <= target.failed
+                and (target.bias is None or abs(row["bias"]) <= target.bias)):
             misses.append((dataset, row["mae"], row["failed"], target))
     assert not misses, misses
 
@@ -107,6 +109,19 @@ def test_no_silent_gross_error_in_scope(evaluation) -> None:
         print(f"  known: {dataset} {name}: {KNOWN_SILENT[dataset, name]}")
     unknown = [s for s in silent if s[:2] not in KNOWN_SILENT]
     assert not unknown, unknown
+
+
+def test_the_uncertainty_holds_on_exact_angles(evaluation) -> None:
+    """At least 97 % of the sides lie within twice their uncertainty, those without a warning too."""
+    method, outcomes, _ = evaluation
+    if method == "circle":
+        pytest.skip("its uncertainty leaves out the bias by gravity")
+    sides = [(abs(angle - truth) <= 2 * uncertainty, bool(o.warnings))
+             for results in outcomes.values() for o in results if o.measured and o.case.in_scope and o.case.truth
+             for angle, truth, uncertainty in zip((o.left, o.right), o.case.truth, o.uncertainty, strict=True)
+             if angle == angle]
+    for chosen in ([inside for inside, _ in sides], [inside for inside, warned in sides if not warned]):
+        assert sum(chosen) >= 0.97 * len(chosen), f"{sum(chosen)} of {len(chosen)}"
 
 
 def test_no_crash(evaluation) -> None:

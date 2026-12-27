@@ -2,29 +2,37 @@
 
 from __future__ import annotations
 
+import _thread
+import contextlib
+import inspect
 import math
 import os
 import signal
 import sys
 import threading
+import time
+import weakref
 from collections import Counter, deque
-from collections.abc import Generator, Iterable, Mapping
-from concurrent.futures import ProcessPoolExecutor, wait
+from collections.abc import Generator, Iterable, Iterator, Mapping
+from concurrent.futures import Future, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, replace
-from itertools import islice
+from functools import partial
+from itertools import cycle, islice, repeat, starmap
 from multiprocessing import get_context, parent_process
 from numbers import Integral
+from operator import is_, not_
 from pathlib import Path
+from queue import Empty, SimpleQueue
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from .baseline import BASELINE_CLEAR, BASELINE_SPAN, HEIGHT_SD, SOFT_EDGE_ROWS, fit_baseline
+from .baseline import BASELINE_CLEAR, BASELINE_SPAN, HEIGHT_SD, ROWS_BELOW, fit_baseline, front_edge_below
 from .drops import Drop, find_drops
 from .fitting import fit_side, shape_gravity
 from .geometry import drop_size, scale_from_volume
-from .imageio import MIN_SIZE_PX, as_gray, downsample, image_step, read_folder, read_gray
+from .imageio import MIN_SIZE_PX, as_gray, downsample, image_step, read_folder, read_photo
 from .overrides import Override, check_baseline, check_roi, match_overrides, read_overrides
 from .profile import make_profile
 from .scene import Surroundings, View
@@ -82,6 +90,14 @@ ONE_SIDE = "baseline_one_side"
 of the drop only (Baseline.side_gap_px is nan): the line, and its tilt, are carried across the drop
 from there, so the angles, the one on the other side above all, can be off by more than their
 uncertainty."""
+EDGE_BELOW = "edge_below_baseline"
+"""measure flags a measurement "edge_below_baseline" when the image shows an edge under the drop, below the line,
+that does not go on beside it (baseline.front_edge_below). Mostly the camera looks down on the substrate, the line
+is its far edge, and the angles are too low. A dark reflection taken for a part of the drop shows so too; the angles
+are then too high."""
+JUDGED_LINE_FLAGS = frozenset({"baseline_given", "baseline_from_mirror_plane"})
+"""Baselines that EDGE_BELOW does not doubt: one that the user drew (from above, the front of the base lies
+below the contact points too) and one that runs where the drop meets its reflection."""
 NEAR_NEIGHBOUR = "near_neighbour"
 """measure_drops flags a drop "near_neighbour" besides "baseline_one_side" (ONE_SIDE) when a neighbour's
 foot lies closer to its own than the stretch of substrate its baseline is fitted on, so that the
@@ -136,6 +152,8 @@ Paired photographs with their Cellamount baselines, one is flagged."""
 MAX_WORKERS = 61 if sys.platform == "win32" else 1000
 """The most processes that Python's process pool takes on Windows, and a number beyond use elsewhere."""
 WORKER_LEAD = 2
+AWAITED: dict[int, _Batch] = {}
+"""The batch that a thread waits for at the moment, by the number of the thread; without the main thread."""
 
 
 @dataclass(frozen=True)
@@ -241,8 +259,8 @@ def measure(image: PathLike | ArrayLike, *, method: MethodChoice = "auto", scale
     """
     options = check_options(method, scale_px_per_mm, volume_ul, needle_mm, liquid)
     roi, baseline = check_roi(roi), check_baseline(baseline)
-    gray, source = _read(image)
-    return _measure_part(gray, source, options, roi, baseline)
+    gray, source, digest = _read(image)
+    return replace(_measure_part(gray, source, options, roi, baseline), **_origin(gray, digest, baseline))
 
 
 def _measure_part(gray: NDArray[np.float64], source: str, options: Options, roi: Roi | None,
@@ -268,11 +286,18 @@ def _measure_part(gray: NDArray[np.float64], source: str, options: Options, roi:
     raise error from None
 
 
-def _read(image: PathLike | ArrayLike) -> tuple[NDArray[np.float64], str]:
-    """The gray image, and its source: the file name, or "<array>"."""
+def _read(image: PathLike | ArrayLike) -> tuple[NDArray[np.float64], str, str | None]:
+    """The gray image; its source: the file name, or "<array>"; and the SHA-256 of the file's bytes that were
+    read, None for an array."""
     if isinstance(image, (str, os.PathLike)):
-        return read_gray(image), Path(image).name
-    return as_gray(np.asarray(image)), "<array>"
+        gray, digest = read_photo(image)
+        return gray, Path(image).name, digest
+    return as_gray(np.asarray(image)), "<array>", None
+
+
+def _origin(gray: NDArray[np.float64], digest: str | None, baseline: BaselinePoints | None) -> dict[str, object]:
+    """The fields of a Measurement that say what was measured."""
+    return {"image_size": gray.shape[::-1], "image_sha256": digest, "baseline_points": baseline}
 
 
 def measure_drops(image: PathLike | ArrayLike, *, method: MethodChoice = "auto",
@@ -302,7 +327,8 @@ def measure_drops(image: PathLike | ArrayLike, *, method: MethodChoice = "auto",
     """
     options = check_options(method, scale_px_per_mm, volume_ul, needle_mm, liquid)
     roi, baseline = check_roi(roi), check_baseline(baseline)
-    gray, name = _read(image)
+    gray, name, digest = _read(image)
+    origin = _origin(gray, digest, baseline)
     region = roi or (0, 0, gray.shape[1], gray.shape[0])
     try:
         drops = _find_drops(gray, roi, baseline)
@@ -310,7 +336,7 @@ def measure_drops(image: PathLike | ArrayLike, *, method: MethodChoice = "auto",
         drops = []
     if len(drops) <= 1:
         try:
-            return [replace(_measure_part(gray, f"{name}#1", options, roi, baseline), drop_index=1)]
+            return [replace(_measure_part(gray, f"{name}#1", options, roi, baseline), drop_index=1, **origin)]
         except MeasurementError as exc:
             if not drops:
                 raise
@@ -331,7 +357,7 @@ def measure_drops(image: PathLike | ArrayLike, *, method: MethodChoice = "auto",
         except MeasurementError as exc:
             results.append(Failure(source, f"{close}; measuring it failed: {exc}" if close else str(exc)))
             continue
-        results.append(replace(m, drop_index=k, flags=_drop_flags(m, region, bool(close), cut)))
+        results.append(replace(m, drop_index=k, flags=_drop_flags(m, region, bool(close), cut), **origin))
     return _compare_scales(results) if volume_ul is not None else results
 
 
@@ -459,7 +485,7 @@ def _around(whole: Surroundings, gray: NDArray[np.float64], roi: Roi, step: int,
     x0, y0, x1, y1 = roi
     side = (x1 - x0) // 2 if drop is None else 0
     left, top = max(x0 % step, x0 - side // step * step), y0 % step
-    image = downsample(gray[top:y1 + SOFT_EDGE_ROWS * step, left:x1 + side], step)
+    image = downsample(gray[top:y1 + ROWS_BELOW * step, left:x1 + side], step)
     line = whole.line
     if line is not None:
         k = image_step(gray.shape)
@@ -564,8 +590,13 @@ def _measure(view: View, step: int, source: str, options: Options, roi: Roi | No
     size = drop_size(profile, scale) if scale is not None else (None, None, None)
     baseline = profile.baseline
     one_side = math.isnan(baseline.side_gap_px) and not ONE_LINE_FLAGS & set(baseline.flags)
+    edge_below = False
+    if left is not None and right is not None and not JUDGED_LINE_FLAGS & set(baseline.flags):
+        contacts = baseline.to_local(np.array([left.contact_xy, right.contact_xy]))[:, 0]
+        edge_below = front_edge_below(view, baseline, *contacts, profile.apex_h) is not None
     flags = tuple(dict.fromkeys((*(("gravity_unknown",) if gravity is not None else ()), *baseline.flags,
-                                 *silhouette.flags, *((ONE_SIDE,) if one_side else ()),
+                                 *silhouette.flags, *((EDGE_BELOW,) if edge_below else ()),
+                                 *((ONE_SIDE,) if one_side else ()),
                                  *_flags(left, right, baseline, view.gray.shape[1]),
                                  *(("large_foot",) if _large_foot(profile) else ()),
                                  *(("size_impossible",) if size[1] and size[1] > TALLEST_DROP * capillary_mm else ()))))
@@ -655,9 +686,10 @@ def measure_many(paths: PathLike | Iterable[PathLike], *, method: MethodChoice =
     the current one. Rows that match no image are ignored; overrides.unmatched_rows lists them.
 
     workers measures that many images at a time, each in a process of its own; the results and their
-    order stay the same. A batch left before its end stops with the images begun. A script that asks for
-    more than one worker must keep its own work under if __name__ == "__main__":, because each process
-    imports the script anew.
+    order stay the same. To close the generator before its end, as contextlib.closing does, stops the
+    batch after the images already handed out. After break alone it stays open as long as something
+    holds it. A script that asks for more than one worker must keep its own work under
+    if __name__ == "__main__":, because each process imports the script anew.
 
     An image that cannot be measured yields a Failure instead of raising, so one bad file does
     not stop the batch. Invalid options, an overrides file with bad rows and a row that matches
@@ -703,23 +735,303 @@ def _run(jobs: list[_Job], workers: int) -> Generator[Measurement | Failure, Non
         for job in jobs:
             yield from job.results()
         return
-    pool = ProcessPoolExecutor(workers, mp_context=get_context("spawn"), initializer=_start_worker)
-    coming = iter(jobs)
+    batch = _Batch(jobs, workers)
+    for _ in batch.held.pop():  # to leave this loop is to wait for the pool, see _Batch
+        with batch, batch.wanted:
+            batch.start()
+            while (results := batch.next()) is not None:
+                yield from results
+
+
+class _Batch:
+    """The process pool of a batch, in a thread of its own. Python runs signal handlers in the main thread, after any
+    step of what runs there, and one that raises, as for Ctrl-C, can cut the pool's code in two where it has taken
+    a lock or is about to free it. The lock then stays taken, and ending the pool waits for it for ever. In its own
+    thread the pool is never interrupted, and the caller's handlers are left alone: they run at once, where and
+    when Python runs them.
+
+    The caller's side has to bear an exception after any step. What must not be cut in two is therefore one step,
+    a single call of C: that the thread starts and is noted, and that the lock wanted is freed when the caller
+    leaves the batch in whatever way, upon which the pool shuts down. Leaving the batch waits until it has, except
+    where that would be for ever, as _in_vain tells. It has when its processes have ended. The pool's semaphores are
+    freed after that, because this takes a lock that the waiting thread may hold.
+
+    That wait is done in Python first, so that the caller's handlers run meanwhile. But a handler can also raise where
+    a function begins, before any try in it, and so end such a wait; under a debugger it can raise before any line. The
+    wait that follows is therefore begun by no line of Python. The caller loops over a set that nothing but this loop
+    holds. When the loop is left, in whatever way, Python lets go of the set, and that calls let_go, which goes through
+    way_out until it may leave. All of this happens in C, where Python runs no handlers. However many signals come,
+    they are handled after it, when the processes have ended.
+
+    This rests on CPython, which frees an object as soon as nobody holds it. Something outside may hold the set or its
+    iterator, for example what gc.get_referents or gc.get_objects returned. If the wait in Python is cut short then, the
+    last one begins, and asks for the end, only when they are let go of. Until then the caller may have the exception
+    already, and the processes may go on. The same goes for a generator that is closed where there is no room for a call
+    while something, a debugger for example, keeps its frame: Python drops the frame without a step of it, and the
+    iterator stays in there. In Python 3.11 not even let_go can be called at that point. The caller then does not wait,
+    and the pool ends because its thread sees that the set is gone.
+
+    Otherwise a frame that is kept delays nothing, nor does a result or an exception. A generator that is held and not
+    closed has not left the loop: its batch goes on with the next result.
+
+    The pool has two threads of its own, and needs them to end. Which they are is known before the caller has the
+    first result: one calls back when a result is there, and the other one pickles the jobs."""
+
+    def __init__(self, jobs: list[_Job], workers: int) -> None:
+        self.jobs, self.workers = jobs, workers
+        self.process, self.finalizing = os.getpid(), sys.is_finalizing
+        self.wanted = threading.Lock()  # held by the caller
+        self.asked: SimpleQueue[bool] = SimpleQueue()
+        self.answers: SimpleQueue[list[Measurement | Failure] | BaseException | None] = SimpleQueue()
+        self.started: list[int] = []
+        self.thread: threading.Thread | None = None
+        self.threads: list[threading.Thread] = []  # those that the pool needs, with the one above
+        self.watched, self.called_back = threading.Event(), threading.Event()
+        self.ended: list[bool] = []  # not empty when the pool has ended
+        self.end = threading.Lock()
+        self.end.acquire()  # freed at the end
+        self.patience_ends: float | None = None
+        # First it asks for the end, so as to rely on nothing that came before: where there is no room for a call,
+        # Python drops the caller's frame without a step of it. Then it is true as soon as the main thread, where alone
+        # signal handlers run, has nothing to wait for: it is another thread, or a fork of the process, or Python ends,
+        # or no pool was started, or it has ended. Until then it sleeps a little.
+        self.way_out: Iterator[object] = map(next, cycle([
+            map(self.asked.put, repeat(False)),
+            map(threading.main_thread().ident.__ne__, starmap(threading.get_ident, repeat(()))),
+            map(self.process.__ne__, starmap(os.getpid, repeat(()))),
+            starmap(self.finalizing, repeat(())),
+            map(not_, repeat(self.started)),
+            map(bool, repeat(self.ended)),
+            *_naps(),
+        ]))
+        # Never in a variable, nor returned by a function of Python: a debugger may keep those.
+        self.held: list[set[None]] = [{None}]
+        self.let_go = weakref.ref(self.held[0], partial(next, filter(None, self.way_out)))
+        # Whether the set is gone, for the batch's own thread. A single step of C, or this thread could be the one that
+        # holds the set when the caller lets go of it. let_go would then run here, where it does not wait.
+        self.gone: Iterator[bool] = map(is_, starmap(self.let_go, repeat(())), repeat(None))
+
+    def start(self) -> None:
+        """Not by Thread.start here: it waits for the new thread with a lock, and can be cut in two like the pool."""
+        if _in_the_resource_tracker():
+            raise RuntimeError("a batch cannot begin inside Python's resource tracker, whose lock it needs")
+        self.started.extend(map(_thread.start_new_thread, [self._begin], [()]))
+
+    def next(self) -> list[Measurement | Failure] | None:
+        """The results of the next job, or None after the last."""
+        try:
+            self._refuse_in_vain()
+            self.asked.put(True)
+            while True:
+                try:
+                    answer = self.answers.get(timeout=0.2)  # not longer, as Ctrl-C ends no wait on Windows
+                except Empty:
+                    self._refuse_in_vain()
+                    continue
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+        finally:
+            self._wait_no_more()
+
+    def __enter__(self) -> None:
+        pass
+
+    def __exit__(self, *_: object) -> None:
+        """Wait until the pool has shut down, whatever signal handlers raise meanwhile; the last such exception is
+        raised after that. Any other error stays when the step is tried again, so there is an end to trying. A
+        RecursionError counts for a hundred once the pool has ended: near the recursion limit every try fails, and all
+        of them took Python 3.11 seconds. It is not the end at once, as a signal handler may have raised it. The next
+        try then waits as it should."""
+        raised, tries = None, 0
+        while tries < 100_000:
+            try:
+                if not self.started or self._in_vain():
+                    break
+                if self.ended:
+                    self._see_off()
+                    break
+                self.asked.put(False)  # the thread may be waiting for a request
+                self.end.acquire(timeout=0.2)
+            except RecursionError as exc:
+                raised, tries = exc, tries + (100 if self.ended else 1)
+            except BaseException as exc:
+                raised, tries = exc, tries + 1
+        self._wait_no_more()
+        if raised is not None:
+            raise raised
+
+    def _see_off(self) -> None:
+        """Wait for the thread, which now only frees the pool's semaphores. For that it needs the lock of the resource
+        tracker, and does not get it while this thread is inside the tracker. Elsewhere there is one limit for the
+        batch, in case yet another thread keeps the lock."""
+        if self.thread is None or _in_the_resource_tracker():
+            return
+        if self.patience_ends is None:
+            self.patience_ends = time.monotonic() + 5
+        self.thread.join(max(0, self.patience_ends - time.monotonic()))
+
+    def _in_vain(self) -> str:
+        """Why this thread would wait for the pool for ever, or "". That Python ends is asked first, and by a function
+        kept for it, because Python then clears its modules, sys too, until nothing else can be called by name."""
+        if self.finalizing():
+            return "a batch cannot go on while Python ends"
+        if os.getpid() != self.process:
+            return "a batch cannot go on in a fork of its process"
+        if _in_a_pool_thread(self):
+            return "a batch cannot go on in a thread of its own pool"
+        return ""
+
+    def _refuse_in_vain(self) -> None:
+        if reason := self._in_vain():
+            raise RuntimeError(reason)
+
+    def _wait_no_more(self) -> None:
+        if not self.finalizing():
+            AWAITED.pop(threading.get_ident(), None)
+
+    def _begin(self) -> None:
+        try:
+            self.thread = threading.Thread(target=self._serve, name="dropangle-batch", daemon=True)
+            self.threads.append(self.thread)
+            self.thread.start()
+        except BaseException as exc:
+            self.thread = None
+            self._finish(exc)
+
+    def _serve(self) -> None:
+        """In the pool's thread: answer each request with the next results, until the caller leaves."""
+        try:
+            with contextlib.closing(self._pooled()) as results:
+                while self._asked_for_more():
+                    self.answers.put(next(results, None))
+        except BaseException as exc:
+            self._finish(exc)
+        else:
+            self._finish(None)
+        del self.threads[1:]  # with which the last of the pool is cleared away here, not in the caller's thread
+
+    def _finish(self, answer: BaseException | None) -> None:
+        self.answers.put(answer)
+        self.ended.append(True)
+        self.end.release()
+
+    def _left(self) -> bool:
+        """Whether the caller has left the batch: its lock is free, or the set is gone. Only the set tells where Python
+        can call nothing on the caller's side, neither the lock nor let_go, as Python 3.11 at the recursion limit."""
+        return not self.wanted.locked() or next(self.gone)
+
+    def _asked_for_more(self) -> bool:
+        while not self._left():
+            with contextlib.suppress(Empty):
+                return self.asked.get(timeout=0.2)
+        return False
+
+    def _pooled(self) -> Generator[list[Measurement | Failure], None, None]:
+        pool = ProcessPoolExecutor(self.workers, mp_context=get_context("spawn"), initializer=_start_worker)
+        if hasattr(signal, "pthread_sigmask"):  # Ctrl-C is for other threads, and for no worker: they inherit this
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+        coming = iter(self.jobs)
+        try:
+            try:
+                ahead = deque(self._hand_out(pool, job) for job in islice(coming, WORKER_LEAD * self.workers))
+            finally:
+                self.watched.set()
+            while ahead:
+                while not (wait([ahead[0]], timeout=0.2).done and self.called_back.wait(0.2)):
+                    if self._left():
+                        return
+                results = ahead.popleft().result()
+                ahead.extend(self._hand_out(pool, job) for job in islice(coming, 1))
+                yield results
+        except BrokenProcessPool:
+            raise BrokenProcessPool('a worker process of measure_many stopped before its image was measured. A script '
+                                    'that asks for workers must keep its own work under if __name__ == "__main__":, '
+                                    'because each worker imports the script anew; if it does, the workers may have run '
+                                    'out of memory: ask for fewer') from None
+        finally:
+            pool.shutdown(cancel_futures=True)
+
+    def _hand_out(self, pool: ProcessPoolExecutor, job: _Job) -> Future[list[Measurement | Failure]]:
+        future = pool.submit(_HandedOut(job, self))
+        future.add_done_callback(self._call_back)
+        return future
+
+    def _call_back(self, _: Future[list[Measurement | Failure]]) -> None:
+        """In the pool's thread that manages the workers."""
+        self.note_thread()
+        self.called_back.set()
+
+    def note_thread(self) -> None:
+        if (thread := threading.current_thread()) not in self.threads:
+            self.threads.append(thread)
+
+
+@dataclass(frozen=True)
+class _HandedOut:
+    """job.results for a worker. It is pickled in the pool's thread that feeds the workers, and notes it. No job goes
+    out before the first ones have their callbacks: a job that is done by then would call back in another thread."""
+
+    job: _Job
+    batch: _Batch
+
+    def __call__(self) -> list[Measurement | Failure]:
+        return self.job.results()
+
+    def __reduce__(self) -> tuple[object, ...]:
+        self.batch.watched.wait()
+        self.batch.note_thread()
+        return getattr, (self.job, "results")
+
+
+def _naps() -> list[Iterator[object]]:
+    """Sleeps of 10 ms, without end. Those of the system do not look at signals. time.sleep does, and a handler that
+    raises would end it, so a Python without ctypes asks for a file without a name instead, again and again. This keeps
+    a processor busy until the processes have ended, but only when the wait in Python was cut short or never began."""
     try:
-        ahead = deque(pool.submit(job.results) for job in islice(coming, WORKER_LEAD * workers))
-        while ahead:
-            while not wait([ahead[0]], timeout=0.2).done:
-                pass  # in short waits, as Ctrl-C does not end a long one on Windows
-            results = ahead.popleft().result()
-            ahead.extend(pool.submit(job.results) for job in islice(coming, 1))
-            yield from results
-    except BrokenProcessPool:
-        raise BrokenProcessPool('a worker process of measure_many stopped before its image was measured. A script '
-                                'that asks for workers must keep its own work under if __name__ == "__main__":, '
-                                'because each worker imports the script anew; if it does, the workers may have run '
-                                'out of memory: ask for fewer') from None
-    finally:
-        pool.shutdown(cancel_futures=True)
+        import ctypes
+
+        if sys.platform == "win32":
+            nap, length = ctypes.WinDLL("kernel32").Sleep, 10
+        else:
+            nap, length = ctypes.CDLL(None).usleep, 10_000
+        nap.argtypes, nap.restype = [ctypes.c_uint], None
+    except (ImportError, OSError, AttributeError):
+        return [starmap(os.access, repeat(("", os.F_OK)))] * 5_000
+    return [map(nap, repeat(length))]
+
+
+def _in_a_pool_thread(batch: _Batch) -> bool:
+    """Whether the pool of batch needs this very thread in order to end: itself, or because a thread of its waits for
+    another batch, whose pool needs this one. The garbage collector can end an abandoned batch in any thread."""
+    me = threading.get_ident()
+    if me == threading.main_thread().ident:
+        return False
+    AWAITED[me] = batch  # before looking, so that of two threads that come here at once, one sees the other
+    seen: list[_Batch] = []
+    to_see: list[_Batch | None] = [batch]
+    while to_see:
+        one = to_see.pop()
+        if one is None or one in seen:
+            continue
+        seen.append(one)
+        for thread in list(one.threads):
+            if thread.is_alive():
+                if thread.ident == me:
+                    return True
+                to_see.append(AWAITED.get(thread.ident))
+    return False
+
+
+def _in_the_resource_tracker() -> bool:
+    """Whether this thread may hold the lock with which Python notes and forgets semaphores. It is taken only inside
+    that module, and the garbage collector, or a signal handler, can bring a batch there."""
+    frame = inspect.currentframe()
+    while frame is not None:
+        if frame.f_globals.get("__name__") == "multiprocessing.resource_tracker":
+            return True
+        frame = frame.f_back
+    return False
 
 
 def _start_worker() -> None:

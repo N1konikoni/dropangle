@@ -21,7 +21,7 @@ from typing import NoReturn, TextIO
 
 from . import __version__
 from .api import Failure, check_options, measure_many
-from .imageio import NAMED, UNREAD_SUFFIXES, find_images, has_overlay_entry, how_to_convert, read_gray
+from .imageio import NAMED, UNREAD_SUFFIXES, find_images, has_overlay_entry, how_to_convert, page_count, read_gray
 from .overrides import Override, check_baseline, check_roi, read_overrides, unmatched_rows
 from .pick import add_pick_command, check_csv_name, run_pick
 from .results import mark_for_excel, row, writer
@@ -180,7 +180,7 @@ def _check_arguments(args: argparse.Namespace, parser: argparse.ArgumentParser
             check_csv_name("--out", args.out)
     except ValueError as exc:
         parser.error(str(exc))
-    notes = [found.left_out(), _unmatched(overrides, found.images, args.overrides)]
+    notes = [found.left_out(), _further_pages(found.images), _unmatched(overrides, found.images, args.overrides)]
     return found.images, results, [note for note in notes if note]
 
 
@@ -213,6 +213,16 @@ def _unmatched(overrides: dict[str, Override], images: list[Path], table: Path |
                      for image, near in unmatched.items())
     count = "1 row" if len(unmatched) == 1 else f"{len(unmatched)} rows"
     return f"no image of this run matches {count} of {table}: {rows}"
+
+
+def _further_pages(images: list[Path]) -> str:
+    """The TIFF files with more pages than the first, which is the one measured, or ""."""
+    stacks = [f"{path.name} ({pages} pages)" for path in images if (pages := page_count(path)) > 1]
+    if not stacks:
+        return ""
+    names = f"{', '.join(stacks[:NAMED])}{', ...' if len(stacks) > NAMED else ''}"
+    return (f"only the first page of a TIFF file is measured: {names}; to measure another page, save it as a file "
+            f"of its own")
 
 
 def _open_outputs(args: argparse.Namespace, parser: argparse.ArgumentParser, images: list[Path]) -> TextIO | None:

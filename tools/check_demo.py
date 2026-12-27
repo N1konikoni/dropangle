@@ -377,11 +377,11 @@ def check_numbers(page: Page, url: str, tmp: Path) -> None:
             loaded = page.received / 1e6
             check(abs(loaded - float(megabytes[1])) < 3, f"it says {said!r} and has loaded {loaded:.1f} MB")
     warned = page.result()["flags"]
-    page.fill(size_kind="--volume-ul", size=4)
+    page.fill(size_kind="--volume-ul", size=8)
     page.measure()
     shown = same_as_command(page, build.PHOTOS, "example gravity, with its volume")
     check("gravity_uncertain, left side" in warned and not shown["flags"],
-          "example gravity: with the volume of 4 µL the warning is gone, as its text says")
+          "example gravity: with the volume of 8 µL the warning is gone, as its text says")
     page.click("#run")
     page.fill(size=2)
     page.wait_until_idle()
@@ -593,7 +593,7 @@ def record(page: Page, url: str, gif: Path | None, png: Path | None) -> None:
     to("#size-kind")
     page.fill(size_kind="--volume-ul")
     shot(700)
-    page.fill(size=4)
+    page.fill(size=8)
     shot(700)
     to("#run")
     page.click("#run")

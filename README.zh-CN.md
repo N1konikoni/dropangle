@@ -29,16 +29,16 @@
 | 水，59～79°，本仓库数据 | 42/42 | 与 ImageJ 手动测量相差 2.3°（`--method circle` 为 0.8°，其参数由这批图像选定） |
 | 水和二碘甲烷，多种固体表面（Haze） | 196/267，未测出的多为多液滴图像 | 与 ImageJ 椭圆拟合相差 5.3° |
 | 四种液体，POM 和 PTFE | 92/96 | 与接触角测量仪相差 5.2° |
-| 水，多数为 90～180°，液滴底部有强光（Paired） | 69/80 | 与 SmartDrop 软件相差 12.5° |
+| 水，多数为 90～180°，液滴底部有强光（Paired） | 69/80 | 与 SmartDrop 软件相差 12.4° |
 
-实拍图像上的差异常大于所给不确定度，部分原因是手动测量和圆拟合未考虑重力。各角度区间的结果、差异原因和已知弱点见[精度报告](docs/accuracy.md)（英文）。
+实拍图像上的差异常大于所给不确定度。第一行的差异随液滴体积增大。手动测量值与圆拟合一致，而圆拟合未考虑重力，因此重力可以解释这一增长的大部分。其余差异的来源尚未确定，不能排除 dropangle 自身的误差。各角度区间的结果、差异分析和已知弱点见[精度报告](docs/accuracy.md)（英文）。
 
 ## 局限性
 
 以下情况可能得到错误角度，且**不产生警告**：
 
-- **相机俯视基底。** 多数角度偏低：俯角 2° 时最多偏低 7°，俯角 6° 时偏低 22～29°。
-- **液体选择错误**，或未指定液体（默认为水）。已知体积时，同一液滴按水计算为 77.5°，按二碘甲烷计算为 87.2°。
+- **相机俯视基底。** 多数角度偏低：俯角 2° 时最多偏低 7°，俯角 6° 时偏低 22～29°。仅当图像中能分辨液滴底部的前缘时，才会产生警告。
+- **液体选择错误**，或未指定液体（默认为水）。24 张已知体积的二碘甲烷小液滴图像按水计算，角度平均变化 3.5°，且没有新的警告。仅当液滴较大且两种液体性质相差较大时，才会产生警告。
 - **手动指定基线**，而图像中没有可供核对的基底边缘。
 - **液滴底部被强光遮挡，或液滴半透明。** 多数情况有警告，但并非全部。公开数据中有一张图像偏低 18° 而无警告。
 
@@ -66,8 +66,8 @@ $ dropangle measure photos --out results.csv --overlays overlays
 
 ```text
 image              left   unc    right   unc     mean  warnings
-al-8ul-2.png      78.53   1.1    79.28   0.8    78.91
-cfrp-4ul-3.png    73.45   1.3    74.35   1.3    73.90
+al-8ul-2.png      78.53   1.2    79.28   0.9    78.91
+cfrp-4ul-3.png    73.45   1.4    74.35   1.5    73.90
 no pixel scale: gravity was fitted to each drop's shape and no sizes are given; --scale, --volume-ul or --needle-mm add them
 2 of 2 images measured; angles in degrees, method auto, for water (name another with --liquid); results in results.csv; overlays in overlays
 ```
@@ -114,7 +114,8 @@ reasons to doubt it: none found
 - [使用指南](docs/guide.md)：图像拍摄、命令选项、多液滴测量、鼠标指定基线、Python 接口
 - [结果说明](docs/results.md)：不确定度、各项警告、CSV 各列的含义，以及接触角的报告方法
 - [表面自由能](docs/surface-energy.md)：OWRK、Wu、van Oss-Chaudhury-Good 和 Neumann 方法
-- [精度报告](docs/accuracy.md)：全部测试结果和复现方法
+- [测量原理](docs/method.md)：算法原理和设计依据
+- [精度报告](docs/accuracy.md)：全部测试结果、与同类软件的对比和复现方法
 - [更新日志](CHANGELOG.md)
 
 如发现测量结果有误，请[提交图像反馈](CONTRIBUTING.md#report-a-wrong-angle)，中英文均可。

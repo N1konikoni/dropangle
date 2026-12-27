@@ -11,6 +11,7 @@ import pytest
 from conftest import IMAGES, REPO
 from scipy import ndimage as ndi
 
+from dropangle.api import measure
 from dropangle.baseline import FLAGS, fit_baseline
 from dropangle.imageio import read_gray
 from dropangle.profile import make_profile
@@ -178,6 +179,53 @@ def test_the_baseline_notes_how_it_was_found(scene, flags):
     silhouette = find_silhouette(View(image))
     assert silhouette.flags == () and fit_baseline(View(image), silhouette).flags == flags
     assert all(flag in FLAGS for flag in flags)
+
+
+@pytest.mark.parametrize("angle", [75, 80, 100, 105])
+@pytest.mark.parametrize("depth", [20.0, 40.0])
+def test_a_dark_reflection_near_90_degrees_is_cut_at_the_mirror_plane(angle, depth):
+    """The drop and its reflection then join in a weak corner. Taken for one drop they read 8 to 36 degrees too high."""
+    m = measure(render_cap(angle, mirror_gap=depth, half_base=120.0).image)
+    assert "baseline_from_mirror_plane" in m.flags and m.mean_deg == pytest.approx(angle, abs=0.5)
+
+
+@pytest.mark.parametrize("angle, half_base", [(120, 60.0), (150, 15.0), (165, 20.0), (170, 8.0)])
+def test_the_equator_of_a_drop_is_no_mirror_plane(angle, half_base):
+    """It is mirror-symmetric too, and sharply curved on a small drop, but has no corner."""
+    m = measure(render_cap(angle, half_base=half_base).image)
+    assert "baseline_from_mirror_plane" not in m.flags
+    assert abs(m.left.angle_deg - angle) <= m.left.uncertainty_deg
+
+
+def seen_from_above(angle: float, by_px: float, *, thick_px: float | None = None) -> Cap:
+    """A cap whose substrate goes on behind it: its far edge shows by_px above the contact line, 0 for a level
+    camera. thick_px ends the substrate that far below the contact line, on a brighter stage."""
+    cap = render_cap(angle, contact=(320.0, 300.0))
+    x, y = np.meshgrid(np.arange(cap.image.shape[1]), np.arange(cap.image.shape[0]))
+    height = cap.line.to_local(np.column_stack([x.ravel(), y.ravel()]))[:, 1].reshape(x.shape)
+    image = np.where((height > -1) & (height < by_px) & (cap.image > SUBSTRATE), SUBSTRATE, cap.image)
+    if thick_px is not None:
+        image = np.where(height < -thick_px, 0.5, image)
+    return replace(cap, image=ndi.gaussian_filter(image, 1.0))
+
+
+@pytest.mark.parametrize("angle", [60, 90, 120])
+def test_a_camera_that_looks_down_is_noticed(angle):
+    """The substrate line is then the far edge of the substrate, the drop is cut, and what is left is still a drop."""
+    cap = seen_from_above(angle, 25.0)
+    m = measure(cap.image)
+    assert m.mean_deg < angle - 5 and "edge_below_baseline" in m.warnings
+    ends = [(20.0, 300.0), (620.0, 300.0)]
+    given = measure(cap.image, baseline=ends)
+    assert given.mean_deg == pytest.approx(angle, abs=2.0) and "edge_below_baseline" not in given.warnings
+
+
+@pytest.mark.parametrize("scene", [seen_from_above(90, 0.0), seen_from_above(60, 0.0, thick_px=60.0),
+                                   seen_from_above(120, 0.0, thick_px=120.0), render_cap(60, mirror_gap=20.0),
+                                   render_cap(120, mirror_gap=30.0)],
+                         ids=["level", "thin substrate", "thin substrate, 120", "mirror", "mirror, 120"])
+def test_edges_below_a_right_line_are_no_reason_to_doubt_it(scene):
+    assert "edge_below_baseline" not in measure(scene.image).flags
 
 
 def test_clean_image_keeps_one_pixel_of_baseline_height_uncertainty():
@@ -361,3 +409,50 @@ def test_under_a_dark_band_the_outline_ends_at_its_top():
     profile = make_profile(silhouette, cap.line)
     for side in ("left", "right"):
         assert 5.0 < profile.flank(side)[:, 1].min() < 20.0
+
+
+def on_a_satin_substrate(angle: float, half_base: float) -> np.ndarray:
+    """A level camera, and a substrate that reflects 40 % of the light, blurred by its surface."""
+    image = render_cap(angle, half_base=half_base, contact=(320.0, 299.5)).image.copy()
+    reflection = ndi.gaussian_filter(image[:300][::-1][:180], 5.0, mode="nearest")
+    image[300:] = 0.12 + 0.4 * (reflection - 0.12)
+    return ndi.gaussian_filter(image, 1.2)
+
+
+@pytest.mark.parametrize("angle, half_base", [(40, 140.0), (60, 130.0), (80, 110.0)])
+def test_a_blurred_reflection_below_a_right_line_is_no_reason_to_doubt_it(angle, half_base):
+    m = measure(on_a_satin_substrate(angle, half_base))
+    assert m.mean_deg == pytest.approx(angle, abs=1.0) and "edge_below_baseline" not in m.flags
+
+
+def test_an_edge_at_the_line_or_on_one_side_only_is_not_the_front_of_the_drop():
+    """A step under the drop counts only when the gray does not change at the line, and when both halves show it."""
+    cap = seen_from_above(90, 0.0)
+    x, y = np.meshgrid(np.arange(cap.image.shape[1]), np.arange(cap.image.shape[0]))
+    under, left = (x > 200) & (x < 440) & (y > 301), x < 320
+    for patch, gray in ((under & (y < 330), 0.04),  # another gray from the line down
+                        (under & left & (y < 330), DROP),  # the gray of the drop, under one half
+                        (under & (y < np.where(left, 330, 350)), DROP)):  # and to two depths
+        image = np.where(patch, gray, cap.image)
+        assert "edge_below_baseline" not in measure(ndi.gaussian_filter(image, 1.0)).flags
+
+
+def test_a_line_through_the_widest_part_of_a_drop_is_no_mirror_line():
+    """The far edge of the substrate shows there. The outline is mirror-symmetric about it, but nothing is reflected."""
+    m = measure(seen_from_above(120, 57.0).image)
+    assert m.mean_deg < 100 and "edge_below_baseline" in m.warnings
+
+
+def test_a_tight_region_sees_the_front_of_the_drop_too():
+    """The edge lies 70 px below the line, outside the region."""
+    image = seen_from_above(90, 70.0).image
+    whole, part = measure(image), measure(image, roi=(100, 10, 540, 250))
+    assert "edge_below_baseline" in whole.flags and "edge_below_baseline" in part.flags
+    assert part.mean_deg == pytest.approx(whole.mean_deg, abs=0.1)
+
+
+def test_a_line_drawn_by_the_user_is_not_doubted_for_an_edge_below_it():
+    """From above, the front of the base lies below the contact points as well."""
+    cap = seen_from_above(90, 25.0)
+    assert "edge_below_baseline" in measure(cap.image).flags
+    assert "edge_below_baseline" not in measure(cap.image, baseline=((20.0, 275.5), (620.0, 275.5))).flags

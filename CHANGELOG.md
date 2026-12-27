@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.1.0
+
+This version is the result of a technical review of the method. Angles are the same as in 1.0.0 on ordinary images: on the
+48 benchmark photographs and the 390 synthetic images of SOREC and Alkhalid within 0.01 degrees. They change where
+1.0.0 was wrong, as listed below. Warnings and uncertainties change on more images.
+
+Corrected:
+
+- Very flat drops measured without a volume, scale or needle width, such as 5 uL of diiodomethane at 20 degrees, read
+  about 2 degrees low, without a warning.
+- A drop near 80 or 100 degrees with a reflection as dark as itself was taken for one larger drop, and read 2 to 26
+  degrees too high in the images tested. The contact line is now found at the corner between the drop and its
+  reflection, where the reflection is deep enough. Shallow ones, and drops close to 90 degrees, are still misread.
+- Where a bright patch cut the outline to a straight line, the same image gave another angle at every measurement. Such a
+  side is now refused.
+- The uncertainty of angles above 170 degrees was too small, because lines that pass below the drop were left out of
+  it. It is now 5.8 instead of 1.8 degrees at 172 degrees.
+- The uncertainty without a scale was too small on photographs. It now contains the disagreement between the two sides of
+  the drop about gravity.
+- Ctrl-C during a run with `--jobs` 2 or more could, rarely, leave the program waiting for ever, and no further Ctrl-C
+  ended it. The same applied to `measure_many` with `workers`. The workers of a script no longer write tracebacks when it
+  is stopped while they start.
+- The documentation said that the manual angles of the benchmark had been drawn with circle fits. They were drawn as
+  tangents by hand. A study of the difference between them and dropangle has been added. Gravity can account for most of
+  its growth with the volume of the drop; the source of the rest is not settled ([accuracy](docs/accuracy.md)).
+
+New:
+
+- The warning `edge_below_baseline`: the front of the drop's base shows below the line, as when the camera looks down on
+  the substrate. It comes on all ten SOREC images of a camera above the substrate that read more than 6 degrees low, of
+  which eight had no warning.
+- The warning `poor_fit` also comes when the outline bends away from the fit more than noise explains. It finds drops
+  that are not round, and many wrong liquids and volumes: 45 of the 48 photographs of water carry a warning when they
+  are measured as diiodomethane, instead of 23.
+- The results CSV has eleven more columns, after the ones before: the warnings alone, the misfit of each side, the
+  properties of the liquid, the region and the line given, the size and the SHA-256 of the file, and the version of
+  dropangle. `Measurement` has `image_size`, `image_sha256` and `baseline_points`.
+- `dropangle measure` names TIFF files with more than one page, of which it measures the first.
+- Arrays of 32 or 64-bit integers that hold 8 or 16-bit data are read as such by `measure`.
+- [Method](docs/method.md) explains how dropangle works and why. [Accuracy](docs/accuracy.md) has a comparison with other
+  programs, a test on images that dropangle was not developed on, and one on images made to be hard.
+- `benchmark/gravity_study.py`, `benchmark/compare_programs.py`, `benchmark/stress.py` and
+  `benchmark/public/calibration.py` print the numbers of these pages. Other programs are compared with dropangle on the
+  images that both measured.
+
 ## 1.0.0
 
 First release on PyPI. The version was numbered 0.3.0 during development.

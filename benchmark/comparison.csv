@@ -1,0 +1,280 @@
+dataset,program,fit,substrate_line,source,images,measured,mae_deg,mae_low,mae_high,rmse_deg,bias_deg,bias_low,bias_high,median_deg,p90_deg,p95_deg,warned,over_10_deg,over_10_deg_no_warning
+alkhalid,contact-angle-py d7e6462,circle,found by the program,run for this comparison,100,96,10.04,7.97,12.21,14.43,-9.7,-11.95,-7.6,7.07,25.75,33.42,53,36,0
+alkhalid,contact-angle-py d7e6462,circle,found by the program in a crop around the drop,run for this comparison,99,99,5.73,4.65,6.8,8.0,-5.72,-6.79,-4.65,4.25,13.36,17.07,52,17,0
+alkhalid,contact-angle-py d7e6462,circle,given,run for this comparison,100,95,9.41,7.43,11.66,14.14,-9.08,-11.46,-7.0,5.94,24.21,33.85,47,35,0
+alkhalid,contact-angle-py d7e6462,tangent,found by the program,run for this comparison,100,67,11.23,5.46,18.69,35.75,-3.31,-11.16,3.07,0.91,22.22,77.78,24,11,0
+alkhalid,contact-angle-py d7e6462,tangent,found by the program in a crop around the drop,run for this comparison,99,77,9.43,6.11,13.39,26.05,6.34,2.61,10.52,0.98,48.86,69.7,30,18,0
+alkhalid,contact-angle-py d7e6462,tangent,given,run for this comparison,100,75,5.0,2.64,7.79,17.07,1.66,-1.04,4.4,0.93,3.32,46.74,27,9,0
+alkhalid,CASTA 956158c,Circle,found by the program,run for this comparison,100,65,14.16,10.72,17.83,20.62,-12.92,-16.9,-9.37,9.69,38.59,43.69,2,31,29
+alkhalid,CASTA 956158c,Ellipse,found by the program,run for this comparison,100,65,14.47,10.12,19.15,26.7,-8.7,-13.72,-3.45,5.01,38.71,49.43,0,24,24
+alkhalid,CASTA 956158c,Polynomial,found by the program,run for this comparison,100,64,11.04,7.15,15.14,20.39,-9.52,-13.77,-5.51,1.2,38.61,45.14,0,20,20
+alkhalid,CASTA 956158c,Young-Laplace,found by the program,run for this comparison,100,65,9.78,6.22,13.8,18.63,-9.48,-13.58,-5.89,0.27,37.82,41.59,0,17,17
+alkhalid,CASTA 956158c,Young-Laplace L/R,found by the program,run for this comparison,100,63,10.01,6.32,14.17,18.87,-9.79,-14.02,-6.1,0.23,37.72,41.78,0,18,18
+alkhalid,CASTA 956158c,recommended,found by the program,run for this comparison,100,65,9.8,6.22,13.87,18.63,-9.45,-13.5,-5.88,0.27,37.82,41.59,0,17,17
+alkhalid,dropangle 1.0.0,"auto, no scale",found by the program,run for this comparison,100,99,0.24,0.18,0.33,0.53,0.11,0.04,0.21,0.16,0.47,0.59,1,0,0
+alkhalid,dropangle 1.0.0,"auto, volume or scale given",found by the program,run for this comparison,100,99,0.2,0.15,0.27,0.47,-0.05,-0.11,0.03,0.11,0.41,0.52,1,0,0
+alkhalid,dropangle 1.0.0,circle,found by the program,run for this comparison,100,99,3.03,2.28,3.78,4.95,-2.93,-3.68,-2.19,1.23,7.81,11.23,26,6,0
+alkhalid,ContactAngle.py cb7511e,ellipse,found by the program,run for this comparison,100,98,3.9,1.74,7.0,14.37,0.09,-2.16,3.4,0.56,5.72,10.88,,7,
+alkhalid,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program,run for this comparison,100,93,1.23,0.22,2.53,5.87,-0.95,-2.26,0.07,0.12,0.84,1.07,69,3,0
+alkhalid,LibreDrop 0.2.26 (288b4d0),circle,found by the program,run for this comparison,100,97,5.75,3.78,8.75,14.15,-2.13,-4.26,1.07,2.61,13.1,15.81,73,15,4
+alkhalid,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program,run for this comparison,100,96,4.25,2.4,6.66,13.19,0.51,-1.44,3.16,1.11,8.73,15.94,72,8,2
+alkhalid,LibreDrop 0.2.26 (288b4d0),tangent,found by the program,run for this comparison,100,95,2.31,0.38,6.13,18.48,2.15,0.19,5.99,0.31,0.89,1.17,71,1,0
+alkhalid,Sessile.drop.analysis ca48ded,"ellipse, 40 rows",given,run for this comparison,100,79,7.92,3.51,13.49,25.45,6.75,2.35,12.38,0.61,21.31,50.49,,12,
+alkhalid,Sessile.drop.analysis ca48ded,"polynomial, 40 rows",given,run for this comparison,100,78,4.25,3.07,5.7,9.41,-3.27,-4.85,-1.99,2.09,6.9,14.59,,10,
+alkhalid,OpenDrop 61b227b,circle through the lowest quarter,given,run for this comparison,100,100,1.14,0.67,1.92,3.83,-0.41,-1.27,0.11,0.5,1.96,3.01,,1,
+alkhalid,OpenDrop-ML 436d9d2,circular,found by the program,run for this comparison,40,40,5.08,3.52,6.79,7.68,-5.0,-6.73,-3.42,3.01,11.89,14.62,,6,
+alkhalid,OpenDrop-ML 436d9d2,ellipse,found by the program,run for this comparison,40,40,3.85,2.87,5.05,5.74,-2.47,-3.8,-1.32,2.24,8.92,9.23,,3,
+alkhalid,OpenDrop-ML 436d9d2,neural network,found by the program,run for this comparison,40,40,1.78,1.22,2.68,3.92,-1.13,-2.09,-0.5,1.12,2.96,3.69,,1,
+alkhalid,OpenDrop-ML 436d9d2,polynomial,found by the program,run for this comparison,40,40,12.5,9.44,15.99,18.95,-10.66,-14.2,-7.47,8.97,21.27,34.49,,21,
+alkhalid,OpenDrop-ML 436d9d2,tangent,found by the program,run for this comparison,40,40,8.95,5.79,12.76,17.58,-7.55,-10.48,-5.07,5.33,12.75,33.39,,8,
+alkhalid,OpenDrop-ML 436d9d2,Young-Laplace,found by the program,run for this comparison,40,40,2.43,1.69,3.44,4.58,-1.24,-2.39,-0.28,1.64,5.02,6.02,,1,
+alkhalid,plain least-squares fit,circle,given,run for this comparison,100,99,4.06,3.08,5.04,6.53,-4.05,-5.04,-3.08,1.69,10.5,14.66,,11,
+alkhalid,plain least-squares fit,ellipse,given,run for this comparison,100,99,2.0,1.45,2.58,3.57,-1.65,-2.26,-1.05,0.64,5.38,8.27,,3,
+alkhalid,plain least-squares fit,polynomial,given,run for this comparison,100,87,0.44,0.35,0.53,0.62,-0.4,-0.5,-0.31,0.31,0.88,1.35,,0,
+haze,contact-angle-py d7e6462,circle,found by the program,run for this comparison,267,254,14.89,12.65,17.61,25.49,-2.82,-5.81,0.65,5.27,41.63,47.31,132,97,6
+haze,contact-angle-py d7e6462,circle,found by the program in a crop around the drop,run for this comparison,191,191,3.29,2.9,3.71,4.37,1.9,1.37,2.45,2.56,6.45,8.55,34,5,4
+haze,contact-angle-py d7e6462,circle,given,run for this comparison,192,190,3.29,2.88,3.73,4.53,1.58,0.99,2.21,2.47,7.17,8.71,27,7,3
+haze,contact-angle-py d7e6462,tangent,found by the program,run for this comparison,267,148,8.65,6.87,10.52,14.1,-2.26,-4.49,0.09,4.33,20.32,31.57,26,42,32
+haze,contact-angle-py d7e6462,tangent,found by the program in a crop around the drop,run for this comparison,191,171,7.76,6.37,9.35,12.52,-3.19,-4.97,-1.22,4.22,20.69,27.6,14,39,31
+haze,contact-angle-py d7e6462,tangent,given,run for this comparison,192,176,6.42,5.17,7.84,11.03,-1.82,-3.34,-0.22,3.05,15.36,19.05,13,36,30
+haze,CASTA 956158c,Circle,found by the program,run for this comparison,267,224,4.16,3.56,4.85,6.43,1.95,1.16,2.84,2.97,7.72,10.48,8,14,9
+haze,CASTA 956158c,Circle,found by the program in a crop around the drop,run for this comparison,191,191,13.42,12.15,14.72,16.1,-9.44,-11.2,-7.49,11.38,22.89,27.94,9,111,103
+haze,CASTA 956158c,Ellipse,found by the program,run for this comparison,267,223,7.94,5.63,10.74,21.36,6.87,4.49,9.72,3.61,11.07,18.94,0,25,25
+haze,CASTA 956158c,Ellipse,found by the program in a crop around the drop,run for this comparison,191,187,14.45,11.9,17.5,24.34,-3.98,-7.06,-0.16,9.55,24.36,38.35,0,87,87
+haze,CASTA 956158c,Polynomial,found by the program,run for this comparison,267,222,12.78,10.33,15.43,23.37,2.14,-0.66,5.36,6.18,35.02,47.01,0,67,67
+haze,CASTA 956158c,Polynomial,found by the program in a crop around the drop,run for this comparison,191,189,16.64,14.72,18.98,22.33,-8.82,-11.58,-5.66,12.89,30.33,43.58,0,116,116
+haze,CASTA 956158c,Young-Laplace,found by the program,run for this comparison,267,222,4.44,3.98,4.97,5.91,2.82,2.14,3.54,3.68,8.66,11.41,0,15,15
+haze,CASTA 956158c,Young-Laplace,found by the program in a crop around the drop,run for this comparison,191,188,11.43,10.46,12.44,13.33,-10.05,-11.32,-8.75,10.05,22.24,23.76,0,95,95
+haze,CASTA 956158c,Young-Laplace L/R,found by the program,run for this comparison,267,217,4.15,3.69,4.65,5.51,2.52,1.87,3.17,3.21,8.48,11.32,0,13,13
+haze,CASTA 956158c,Young-Laplace L/R,found by the program in a crop around the drop,run for this comparison,191,183,11.44,10.47,12.39,13.28,-10.31,-11.46,-9.08,10.11,21.73,23.92,0,92,92
+haze,CASTA 956158c,recommended,found by the program,run for this comparison,267,222,4.5,4.01,5.05,6.06,2.88,2.18,3.62,3.53,9.02,14.19,0,16,16
+haze,CASTA 956158c,recommended,found by the program in a crop around the drop,run for this comparison,191,188,11.43,10.48,12.38,13.25,-10.02,-11.27,-8.72,9.88,22.24,23.76,0,93,93
+haze,dropangle 1.0.0,"auto, no scale",found by the program,run for this comparison,267,196,5.27,4.28,6.52,9.52,5.11,4.11,6.36,3.53,10.51,13.16,48,27,7
+haze,dropangle 1.0.0,circle,found by the program,run for this comparison,267,195,5.53,4.09,7.23,12.78,5.13,3.65,6.86,2.84,9.32,11.68,69,14,5
+haze,ContactAngle.py cb7511e,ellipse,found by the program,run for this comparison,267,253,10.75,8.67,13.2,20.64,4.18,1.8,6.81,4.84,24.24,33.43,,73,
+haze,ContactAngle.py cb7511e,ellipse,found by the program in a crop around the drop,run for this comparison,191,179,3.29,2.88,3.7,4.27,2.39,1.87,2.89,2.56,6.76,8.14,,5,
+haze,ImageJ Contact Angle plugin,"circle, by hand",found by the program,published by its authors,267,267,1.79,1.61,1.96,2.3,0.81,0.55,1.07,1.4,3.57,4.6,,0,
+haze,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program,run for this comparison,267,192,6.18,4.59,8.15,14.06,3.0,1.23,5.11,2.17,18.2,24.37,160,30,3
+haze,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program in a crop around the drop,run for this comparison,191,178,4.15,3.37,5.02,7.01,3.67,2.84,4.58,2.3,8.69,18.86,155,16,2
+haze,LibreDrop 0.2.26 (288b4d0),circle,found by the program,run for this comparison,267,194,5.62,4.25,7.32,12.45,1.39,-0.22,3.27,2.75,10.44,22.42,162,22,0
+haze,LibreDrop 0.2.26 (288b4d0),circle,found by the program in a crop around the drop,run for this comparison,191,178,3.14,2.76,3.57,4.14,2.03,1.49,2.59,2.59,6.26,7.58,155,4,0
+haze,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program,run for this comparison,267,183,10.49,6.9,14.26,27.24,10.27,6.64,14.09,2.77,18.87,76.82,152,29,3
+haze,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program in a crop around the drop,run for this comparison,191,177,11.33,7.6,15.47,29.59,11.13,7.39,15.31,3.25,12.63,88.38,154,22,2
+haze,LibreDrop 0.2.26 (288b4d0),tangent,found by the program,run for this comparison,267,177,7.74,6.23,9.47,13.38,-1.39,-3.2,0.72,4.0,18.32,25.14,146,41,2
+haze,LibreDrop 0.2.26 (288b4d0),tangent,found by the program in a crop around the drop,run for this comparison,191,163,7.05,5.6,8.85,12.65,-2.7,-4.41,-0.75,3.98,14.41,25.21,145,31,0
+haze,LibreDrop 0.2.26 (288b4d0),"scene mode, Young-Laplace",found by the program,run for this comparison,267,236,5.07,4.25,5.93,8.24,3.49,2.57,4.49,2.85,13.62,22.7,200,32,5
+haze,LibreDrop 0.2.26 (288b4d0),"scene mode, circle",found by the program,run for this comparison,267,243,4.79,3.95,5.77,8.8,2.07,1.08,3.23,3.0,9.58,15.53,207,24,0
+haze,LibreDrop 0.2.26 (288b4d0),"scene mode, ellipse",found by the program,run for this comparison,267,238,12.78,9.87,16.16,29.13,12.56,9.66,15.97,3.95,38.43,51.4,202,53,8
+haze,LibreDrop 0.2.26 (288b4d0),"scene mode, tangent",found by the program,run for this comparison,267,196,7.34,6.21,8.55,11.25,-1.81,-3.36,-0.25,4.1,17.2,25.14,174,44,1
+haze,Sessile.drop.analysis ca48ded,"ellipse, 40 rows",given,run for this comparison,192,169,33.5,26.21,41.43,58.27,32.94,25.58,40.82,13.6,127.23,146.47,,96,
+haze,Sessile.drop.analysis ca48ded,"ellipse, 40 rows","given, raised by 1 % of the base width",run for this comparison,192,190,39.86,31.88,48.24,69.03,38.56,30.49,47.06,3.11,128.43,147.85,,65,
+haze,Sessile.drop.analysis ca48ded,"polynomial, 40 rows",given,run for this comparison,192,157,8.56,7.14,10.24,13.14,1.43,-0.52,3.61,6.14,16.74,19.69,,48,
+haze,Sessile.drop.analysis ca48ded,"polynomial, 40 rows","given, raised by 1 % of the base width",run for this comparison,192,167,8.97,7.27,10.83,14.86,6.93,4.87,9.0,5.21,20.16,28.21,,40,
+haze,OpenDrop 61b227b,circle through the lowest quarter,given,run for this comparison,192,192,5.32,4.37,6.43,9.06,-3.66,-4.83,-2.42,2.6,14.63,17.33,,32,
+haze,OpenDrop 61b227b,circle through the lowest quarter,"given, raised by 1 % of the base width",run for this comparison,192,192,3.55,2.97,4.31,6.02,-1.87,-2.61,-1.02,2.18,7.43,9.32,,8,
+haze,OpenDrop-ML 436d9d2,circular,found by the program,run for this comparison,40,35,6.94,3.48,11.47,13.94,4.94,1.05,9.7,2.71,18.32,31.01,,5,
+haze,OpenDrop-ML 436d9d2,ellipse,found by the program,run for this comparison,40,33,7.8,4.33,12.24,13.9,4.52,0.43,9.23,3.36,22.15,24.06,,7,
+haze,OpenDrop-ML 436d9d2,neural network,found by the program,run for this comparison,40,35,4.98,3.01,7.43,8.38,-0.55,-3.39,2.13,1.86,15.13,20.42,,6,
+haze,OpenDrop-ML 436d9d2,polynomial,found by the program,run for this comparison,40,35,23.18,13.69,35.17,39.75,2.18,-9.65,16.63,13.08,44.78,78.26,,19,
+haze,OpenDrop-ML 436d9d2,tangent,found by the program,run for this comparison,40,35,15.97,7.36,28.14,35.42,3.09,-6.56,16.4,6.71,21.94,62.9,,12,
+haze,OpenDrop-ML 436d9d2,Young-Laplace,found by the program,run for this comparison,40,33,5.0,3.38,6.9,7.33,3.37,1.06,5.59,3.73,7.77,18.7,,3,
+haze,plain least-squares fit,circle,given,run for this comparison,192,191,3.24,2.77,3.77,4.74,1.87,1.24,2.48,2.45,6.39,7.99,,6,
+haze,plain least-squares fit,circle,"given, raised by 1 % of the base width",run for this comparison,192,191,2.63,2.31,2.99,3.51,0.49,-0.01,1.0,2.31,5.25,6.22,,2,
+haze,plain least-squares fit,ellipse,given,run for this comparison,192,191,6.58,4.41,9.1,17.89,6.42,4.24,8.98,3.05,9.42,13.84,,18,
+haze,plain least-squares fit,ellipse,"given, raised by 1 % of the base width",run for this comparison,192,191,5.59,3.88,7.84,15.18,4.81,3.03,7.08,2.39,9.48,17.74,,18,
+haze,plain least-squares fit,polynomial,given,run for this comparison,192,185,4.33,3.54,5.22,7.37,-1.62,-2.69,-0.62,2.24,11.24,16.83,,27,
+haze,plain least-squares fit,polynomial,"given, raised by 1 % of the base width",run for this comparison,192,181,3.18,2.68,3.78,4.92,-0.88,-1.58,-0.2,2.01,6.78,11.99,,11,
+paired,contact-angle-py d7e6462,circle,found by the program,run for this comparison,80,80,38.44,33.03,44.13,45.93,-27.28,-35.23,-19.16,31.82,66.57,97.43,53,74,23
+paired,contact-angle-py d7e6462,circle,found by the program in a crop around the drop,run for this comparison,69,69,31.62,27.66,35.76,36.18,-29.23,-34.0,-24.17,29.1,53.0,64.72,45,63,20
+paired,contact-angle-py d7e6462,circle,given,run for this comparison,69,69,81.39,71.46,90.33,90.21,-77.57,-88.53,-65.76,99.02,123.41,127.15,61,67,6
+paired,contact-angle-py d7e6462,tangent,found by the program,run for this comparison,80,59,32.39,28.29,36.78,36.5,-31.73,-36.19,-27.27,29.54,51.51,58.16,32,55,23
+paired,contact-angle-py d7e6462,tangent,found by the program in a crop around the drop,run for this comparison,69,60,36.46,31.75,41.65,41.35,-30.92,-37.6,-23.68,30.45,61.03,76.4,36,58,22
+paired,contact-angle-py d7e6462,tangent,given,run for this comparison,69,14,35.26,14.57,60.72,57.01,-35.0,-60.46,-14.18,21.51,109.39,138.38,6,9,5
+paired,CASTA 956158c,Circle,found by the program,run for this comparison,80,67,27.36,24.24,30.64,30.43,-24.6,-28.89,-19.9,27.24,48.6,52.02,2,60,58
+paired,CASTA 956158c,Circle,found by the program in a crop around the drop,run for this comparison,69,61,28.15,25.16,31.23,30.72,-26.72,-30.38,-22.77,27.19,46.5,52.12,2,57,55
+paired,CASTA 956158c,Ellipse,found by the program,run for this comparison,80,67,23.89,20.27,28.07,28.99,-18.23,-23.19,-12.12,22.95,44.49,48.7,0,55,55
+paired,CASTA 956158c,Ellipse,found by the program in a crop around the drop,run for this comparison,69,61,23.39,19.95,27.38,27.69,-19.83,-24.2,-14.35,22.54,43.9,45.19,1,53,53
+paired,CASTA 956158c,Polynomial,found by the program,run for this comparison,80,66,27.14,23.03,31.96,32.49,-21.93,-27.53,-15.67,23.07,46.41,61.59,0,58,58
+paired,CASTA 956158c,Polynomial,found by the program in a crop around the drop,run for this comparison,69,61,26.72,22.96,30.93,30.92,-21.81,-26.93,-15.84,23.51,43.96,49.4,0,56,56
+paired,CASTA 956158c,Young-Laplace,found by the program,run for this comparison,80,65,18.42,15.85,21.07,21.46,-17.29,-20.35,-14.05,17.72,36.88,38.44,0,48,48
+paired,CASTA 956158c,Young-Laplace,found by the program in a crop around the drop,run for this comparison,69,59,18.77,16.04,21.45,21.51,-17.66,-20.82,-14.49,17.5,36.95,38.12,0,46,46
+paired,CASTA 956158c,Young-Laplace L/R,found by the program,run for this comparison,80,65,18.79,16.16,21.51,21.83,-17.92,-20.92,-14.82,18.13,37.33,38.58,0,48,48
+paired,CASTA 956158c,Young-Laplace L/R,found by the program in a crop around the drop,run for this comparison,69,59,19.24,16.5,21.95,21.92,-18.19,-21.31,-15.08,17.95,37.61,38.23,0,47,47
+paired,CASTA 956158c,recommended,found by the program,run for this comparison,80,65,18.62,16.07,21.27,21.6,-17.57,-20.57,-14.42,18.04,36.88,38.44,0,48,48
+paired,CASTA 956158c,recommended,found by the program in a crop around the drop,run for this comparison,69,59,19.08,16.39,21.72,21.71,-17.83,-20.97,-14.62,17.95,36.95,38.12,0,47,47
+paired,Cellamount scope PC,scope PC 1.2.1,found by the program,published by its authors,80,80,3.88,2.94,4.89,5.94,-3.35,-4.47,-2.33,2.52,7.95,15.55,,7,
+paired,dropangle 1.0.0,"auto, no scale",found by the program,run for this comparison,80,69,12.45,10.22,14.92,16.02,-10.15,-12.74,-7.01,8.52,24.28,26.05,66,29,1
+paired,dropangle 1.0.0,circle,found by the program,run for this comparison,80,68,18.79,16.46,21.0,21.21,-18.53,-20.87,-16.07,18.06,33.4,38.03,67,55,0
+paired,ContactAngle.py cb7511e,ellipse,found by the program,run for this comparison,80,77,22.1,19.2,25.24,25.84,-20.71,-24.02,-17.23,21.24,42.36,46.51,,64,
+paired,ContactAngle.py cb7511e,ellipse,found by the program in a crop around the drop,run for this comparison,69,66,21.98,19.34,24.67,24.87,-21.94,-24.66,-19.25,21.92,35.7,45.11,,55,
+paired,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program,run for this comparison,80,8,11.94,7.03,17.66,14.32,-11.94,-17.66,-7.03,8.49,23.32,25.24,8,4,0
+paired,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program in a crop around the drop,run for this comparison,69,21,14.44,8.43,23.25,22.49,-13.7,-22.91,-7.13,7.82,24.7,35.34,19,9,1
+paired,LibreDrop 0.2.26 (288b4d0),circle,found by the program,run for this comparison,80,8,15.88,9.45,22.89,18.62,-15.88,-22.89,-9.45,12.07,27.93,30.72,8,6,0
+paired,LibreDrop 0.2.26 (288b4d0),circle,found by the program in a crop around the drop,run for this comparison,69,21,18.87,14.99,22.83,21.01,-18.87,-22.83,-14.99,19.49,30.55,31.11,19,18,1
+paired,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program,run for this comparison,80,8,15.59,9.1,22.9,18.67,-15.59,-22.9,-9.1,12.19,29.43,32.17,8,4,0
+paired,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program in a crop around the drop,run for this comparison,69,21,14.17,10.5,17.93,16.59,-12.73,-17.16,-7.99,14.51,24.28,25.56,19,14,1
+paired,LibreDrop 0.2.26 (288b4d0),tangent,found by the program,run for this comparison,80,8,14.27,11.0,18.05,15.11,-14.27,-18.05,-11.0,13.29,19.86,22.38,8,6,0
+paired,LibreDrop 0.2.26 (288b4d0),tangent,found by the program in a crop around the drop,run for this comparison,69,19,14.81,10.31,19.73,18.21,-14.78,-19.72,-10.31,12.92,27.05,38.41,17,12,1
+paired,LibreDrop 0.2.26 (288b4d0),"scene mode, Young-Laplace",found by the program,run for this comparison,80,75,19.71,16.8,22.96,23.82,-15.59,-19.48,-11.21,17.55,38.16,40.34,55,60,18
+paired,LibreDrop 0.2.26 (288b4d0),"scene mode, circle",found by the program,run for this comparison,80,76,29.58,26.61,32.77,32.71,-26.62,-30.94,-22.0,28.02,51.78,54.14,56,69,18
+paired,LibreDrop 0.2.26 (288b4d0),"scene mode, ellipse",found by the program,run for this comparison,80,75,21.96,19.21,24.9,25.14,-17.87,-21.85,-13.59,21.35,42.07,46.36,55,64,17
+paired,LibreDrop 0.2.26 (288b4d0),"scene mode, tangent",found by the program,run for this comparison,80,68,23.84,20.51,27.19,27.78,-20.46,-24.63,-15.78,20.67,40.74,47.17,51,62,15
+paired,Sessile.drop.analysis ca48ded,"ellipse, 40 rows",given,run for this comparison,69,46,45.67,38.33,52.45,52.16,-36.04,-46.16,-24.46,46.86,72.88,74.32,,41,
+paired,Sessile.drop.analysis ca48ded,"ellipse, 40 rows","given, raised by 1 % of the base width",run for this comparison,69,43,40.74,32.93,48.39,48.01,-32.78,-42.82,-21.53,39.79,69.06,82.54,,37,
+paired,Sessile.drop.analysis ca48ded,"polynomial, 40 rows",given,run for this comparison,69,12,29.59,16.22,42.8,38.15,-18.91,-37.25,1.56,24.44,63.31,68.0,,8,
+paired,Sessile.drop.analysis ca48ded,"polynomial, 40 rows","given, raised by 1 % of the base width",run for this comparison,69,16,21.02,13.87,29.24,26.29,-9.11,-20.1,4.32,19.53,40.37,50.14,,11,
+paired,OpenDrop 61b227b,circle through the lowest quarter,given,run for this comparison,69,69,11.52,9.24,14.05,15.54,-7.39,-10.21,-3.92,7.77,21.88,23.91,,29,
+paired,OpenDrop 61b227b,circle through the lowest quarter,"given, raised by 1 % of the base width",run for this comparison,69,69,14.15,11.93,16.5,17.21,-10.91,-13.7,-7.51,11.2,26.03,28.25,,39,
+paired,OpenDrop-ML 436d9d2,circular,found by the program,run for this comparison,40,38,28.04,23.48,32.26,31.36,-28.04,-32.26,-23.48,28.49,52.14,53.61,,33,
+paired,OpenDrop-ML 436d9d2,ellipse,found by the program,run for this comparison,40,38,24.67,21.07,28.17,27.2,-24.07,-28.05,-20.13,23.7,45.72,46.67,,35,
+paired,OpenDrop-ML 436d9d2,neural network,found by the program,run for this comparison,40,38,23.45,19.89,26.94,26.13,-23.45,-26.94,-19.89,22.2,43.23,44.13,,34,
+paired,OpenDrop-ML 436d9d2,polynomial,found by the program,run for this comparison,40,38,33.71,29.22,38.48,36.77,-29.15,-35.07,-20.76,31.79,52.54,55.65,,36,
+paired,OpenDrop-ML 436d9d2,tangent,found by the program,run for this comparison,40,38,30.36,26.51,34.22,32.76,-30.36,-34.22,-26.51,28.88,49.47,51.47,,36,
+paired,OpenDrop-ML 436d9d2,Young-Laplace,found by the program,run for this comparison,40,38,21.13,17.16,24.82,24.48,-21.11,-24.82,-17.15,20.9,42.65,43.13,,30,
+paired,plain least-squares fit,circle,given,run for this comparison,69,69,35.72,31.65,40.03,39.88,-35.52,-39.92,-31.29,35.56,54.67,60.48,,65,
+paired,plain least-squares fit,circle,"given, raised by 1 % of the base width",run for this comparison,69,69,33.92,29.78,38.07,37.9,-33.19,-37.69,-28.74,32.2,52.8,57.53,,64,
+paired,plain least-squares fit,ellipse,given,run for this comparison,69,22,24.38,18.34,31.11,28.93,10.6,0.19,22.28,22.73,50.29,51.01,,17,
+paired,plain least-squares fit,ellipse,"given, raised by 1 % of the base width",run for this comparison,69,29,21.92,15.34,30.59,30.09,2.01,-8.68,14.19,17.28,36.49,49.41,,22,
+paired,plain least-squares fit,polynomial,given,run for this comparison,69,12,18.08,9.43,27.88,24.75,-8.72,-20.44,6.14,15.45,44.07,50.7,,7,
+paired,plain least-squares fit,polynomial,"given, raised by 1 % of the base width",run for this comparison,69,20,22.98,16.29,31.21,28.58,-18.01,-27.19,-7.76,16.89,49.91,52.35,,15,
+paired,SOREC Contact Angle Analyzer v2.2,Young-Laplace,found by the program,published by its authors,80,80,4.89,3.89,5.88,6.74,-3.27,-4.56,-1.95,3.59,11.21,15.29,,10,
+pompffe,contact-angle-py d7e6462,circle,found by the program,run for this comparison,96,95,10.31,8.88,11.82,12.71,-8.76,-10.73,-6.9,8.2,21.63,22.2,78,45,0
+pompffe,contact-angle-py d7e6462,circle,found by the program in a crop around the drop,run for this comparison,91,91,6.09,5.16,7.05,7.56,-4.21,-5.54,-2.92,5.4,11.7,15.13,73,15,0
+pompffe,contact-angle-py d7e6462,circle,given,run for this comparison,91,91,9.86,8.13,11.62,13.06,-7.08,-9.31,-4.89,6.71,23.21,25.34,63,33,0
+pompffe,contact-angle-py d7e6462,tangent,found by the program,run for this comparison,96,33,14.73,8.84,21.55,23.98,4.96,-2.52,12.89,7.75,42.52,52.87,16,14,4
+pompffe,contact-angle-py d7e6462,tangent,found by the program in a crop around the drop,run for this comparison,91,59,36.11,27.6,45.29,50.18,8.86,-3.8,21.33,28.56,77.91,96.74,41,42,3
+pompffe,contact-angle-py d7e6462,tangent,given,run for this comparison,91,42,15.15,10.49,20.3,22.14,-0.77,-7.2,6.07,8.38,40.18,49.76,14,19,8
+pompffe,CASTA 956158c,Circle,found by the program,run for this comparison,96,96,8.1,6.35,10.51,13.38,-3.99,-6.25,-1.18,5.48,17.08,20.19,1,23,22
+pompffe,CASTA 956158c,Circle,found by the program in a crop around the drop,run for this comparison,91,91,7.94,6.62,9.39,10.36,-6.42,-8.06,-4.72,5.75,17.93,20.32,0,23,23
+pompffe,CASTA 956158c,Ellipse,found by the program,run for this comparison,96,96,8.16,6.3,10.75,13.99,-2.05,-4.52,0.95,5.3,16.32,19.8,1,23,22
+pompffe,CASTA 956158c,Ellipse,found by the program in a crop around the drop,run for this comparison,91,91,7.73,6.47,9.08,9.98,-4.69,-6.48,-2.9,5.87,17.71,19.93,0,23,23
+pompffe,CASTA 956158c,Polynomial,found by the program,run for this comparison,96,96,10.69,8.47,13.18,16.02,-4.58,-7.4,-1.29,7.39,19.82,28.25,0,33,33
+pompffe,CASTA 956158c,Polynomial,found by the program in a crop around the drop,run for this comparison,91,90,9.95,8.2,12.14,13.64,-6.67,-8.92,-3.92,7.52,19.17,22.53,0,28,28
+pompffe,CASTA 956158c,Young-Laplace,found by the program,run for this comparison,96,95,7.49,6.35,8.82,9.73,-3.01,-4.87,-1.13,5.48,17.83,19.7,0,26,26
+pompffe,CASTA 956158c,Young-Laplace,found by the program in a crop around the drop,run for this comparison,91,91,7.88,6.62,9.24,10.12,-4.56,-6.42,-2.7,5.76,18.48,19.98,0,23,23
+pompffe,CASTA 956158c,Young-Laplace L/R,found by the program,run for this comparison,96,95,7.5,6.3,8.87,9.92,-3.03,-4.91,-1.09,5.36,18.09,20.5,0,24,24
+pompffe,CASTA 956158c,Young-Laplace L/R,found by the program in a crop around the drop,run for this comparison,91,91,7.83,6.55,9.22,10.2,-4.63,-6.47,-2.71,5.97,18.58,20.48,0,23,23
+pompffe,CASTA 956158c,recommended,found by the program,run for this comparison,96,95,7.51,6.31,8.85,9.89,-2.96,-4.85,-1.04,5.55,18.09,19.96,0,25,25
+pompffe,CASTA 956158c,recommended,found by the program in a crop around the drop,run for this comparison,91,91,7.86,6.59,9.25,10.21,-4.53,-6.41,-2.6,5.82,18.48,20.46,0,23,23
+pompffe,dropangle 1.0.0,"auto, no scale",found by the program,run for this comparison,96,92,5.19,4.38,6.04,6.57,3.4,2.25,4.54,4.35,10.3,14.08,56,10,5
+pompffe,dropangle 1.0.0,"auto, volume or scale given",found by the program,run for this comparison,96,92,5.22,4.44,6.02,6.46,3.53,2.45,4.59,4.36,10.64,13.76,58,10,5
+pompffe,dropangle 1.0.0,circle,found by the program,run for this comparison,96,92,3.91,3.25,4.53,5.07,1.75,0.79,2.68,2.93,8.51,10.74,68,7,1
+pompffe,ContactAngle.py cb7511e,ellipse,found by the program,run for this comparison,96,96,4.03,3.39,4.72,5.21,1.9,0.93,2.91,3.21,8.14,11.58,,6,
+pompffe,ContactAngle.py cb7511e,ellipse,found by the program in a crop around the drop,run for this comparison,91,91,4.15,3.44,4.9,5.43,2.42,1.41,3.46,3.4,8.16,13.37,,6,
+pompffe,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program,run for this comparison,96,69,5.88,4.35,7.59,9.03,3.86,2.05,5.84,3.52,18.0,20.44,66,12,1
+pompffe,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program in a crop around the drop,run for this comparison,91,77,6.07,4.65,7.62,9.04,4.09,2.34,5.92,3.86,16.59,21.39,75,14,1
+pompffe,LibreDrop 0.2.26 (288b4d0),circle,found by the program,run for this comparison,96,69,3.55,2.91,4.26,4.57,0.02,-1.05,1.14,2.72,7.89,9.68,66,3,1
+pompffe,LibreDrop 0.2.26 (288b4d0),circle,found by the program in a crop around the drop,run for this comparison,91,77,3.38,2.75,4.05,4.43,0.54,-0.41,1.52,2.52,7.76,9.56,75,4,1
+pompffe,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program,run for this comparison,96,69,6.42,4.6,8.47,10.37,4.87,2.83,7.26,3.6,16.04,21.74,66,13,1
+pompffe,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program in a crop around the drop,run for this comparison,91,77,6.86,5.19,9.08,11.13,5.48,3.59,7.86,4.24,17.5,22.63,75,16,1
+pompffe,LibreDrop 0.2.26 (288b4d0),tangent,found by the program,run for this comparison,96,64,9.49,6.42,13.06,16.86,1.26,-2.51,5.7,5.46,18.83,40.85,62,14,0
+pompffe,LibreDrop 0.2.26 (288b4d0),tangent,found by the program in a crop around the drop,run for this comparison,91,70,10.44,7.3,14.12,17.77,1.3,-2.57,5.62,5.63,23.48,47.09,69,15,0
+pompffe,LibreDrop 0.2.26 (288b4d0),"scene mode, Young-Laplace",found by the program,run for this comparison,96,70,12.52,11.04,13.99,14.14,-12.03,-13.7,-10.35,13.2,21.38,22.43,43,44,22
+pompffe,LibreDrop 0.2.26 (288b4d0),"scene mode, circle",found by the program,run for this comparison,96,70,38.53,36.69,40.43,39.32,-38.53,-40.43,-36.69,38.85,48.85,50.66,43,70,27
+pompffe,LibreDrop 0.2.26 (288b4d0),"scene mode, ellipse",found by the program,run for this comparison,96,70,13.11,11.46,14.71,14.84,11.79,9.64,13.81,12.33,22.63,24.76,43,42,16
+pompffe,LibreDrop 0.2.26 (288b4d0),"scene mode, tangent",found by the program,run for this comparison,96,28,37.71,27.77,48.56,46.47,23.68,9.19,39.47,23.48,77.56,79.95,22,26,4
+pompffe,Sessile.drop.analysis ca48ded,"ellipse, 40 rows",given,run for this comparison,91,48,32.93,26.77,40.03,40.39,30.82,23.65,38.44,28.7,61.61,74.73,,39,
+pompffe,Sessile.drop.analysis ca48ded,"ellipse, 40 rows","given, raised by 1 % of the base width",run for this comparison,91,83,15.4,11.22,20.0,26.0,11.3,6.6,16.32,5.81,50.21,63.51,,27,
+pompffe,Sessile.drop.analysis ca48ded,"polynomial, 40 rows",given,run for this comparison,91,19,17.1,12.49,22.21,20.4,-5.2,-13.78,3.43,15.63,31.94,38.59,,12,
+pompffe,Sessile.drop.analysis ca48ded,"polynomial, 40 rows","given, raised by 1 % of the base width",run for this comparison,91,81,14.59,10.7,18.6,23.4,3.58,-1.07,8.79,7.43,40.21,51.59,,33,
+pompffe,OpenDrop 61b227b,circle through the lowest quarter,given,run for this comparison,91,91,4.35,3.58,5.25,5.89,1.68,0.5,2.86,3.13,8.65,11.09,,7,
+pompffe,OpenDrop 61b227b,circle through the lowest quarter,"given, raised by 1 % of the base width",run for this comparison,91,91,3.98,3.3,4.75,5.36,0.6,-0.52,1.74,3.09,7.57,9.47,,4,
+pompffe,OpenDrop-ML 436d9d2,circular,found by the program,run for this comparison,40,40,3.33,2.09,5.18,6.07,-1.64,-3.73,-0.15,2.13,6.09,8.49,,2,
+pompffe,OpenDrop-ML 436d9d2,ellipse,found by the program,run for this comparison,40,40,10.57,7.1,14.66,15.91,-3.27,-8.24,1.4,5.44,33.94,36.68,,11,
+pompffe,OpenDrop-ML 436d9d2,neural network,found by the program,run for this comparison,40,40,6.05,4.5,7.91,8.06,-0.66,-3.33,1.76,4.86,12.01,14.97,,6,
+pompffe,OpenDrop-ML 436d9d2,polynomial,found by the program,run for this comparison,40,40,19.67,14.64,25.14,26.49,-9.12,-16.79,-1.2,16.1,43.38,50.81,,21,
+pompffe,OpenDrop-ML 436d9d2,tangent,found by the program,run for this comparison,40,40,12.22,8.3,17.06,18.45,-3.61,-8.93,2.55,6.99,23.14,47.64,,15,
+pompffe,OpenDrop-ML 436d9d2,Young-Laplace,found by the program,run for this comparison,40,40,3.92,2.62,5.75,6.44,0.21,-2.04,1.91,2.41,7.86,8.54,,1,
+pompffe,plain least-squares fit,circle,given,run for this comparison,91,91,4.58,3.52,5.85,7.21,-0.77,-2.31,0.64,3.25,10.38,13.02,,10,
+pompffe,plain least-squares fit,circle,"given, raised by 1 % of the base width",run for this comparison,91,91,3.54,3.0,4.12,4.48,-0.49,-1.39,0.4,3.09,7.56,9.06,,2,
+pompffe,plain least-squares fit,ellipse,given,run for this comparison,91,90,15.23,10.6,20.35,27.63,14.18,9.35,19.45,4.76,58.67,65.38,,28,
+pompffe,plain least-squares fit,ellipse,"given, raised by 1 % of the base width",run for this comparison,91,91,9.45,6.89,12.3,16.92,7.58,4.74,10.55,4.03,24.46,39.05,,23,
+pompffe,plain least-squares fit,polynomial,given,run for this comparison,91,73,10.12,7.76,12.67,14.88,-0.29,-3.61,3.22,5.94,24.21,34.49,,20,
+pompffe,plain least-squares fit,polynomial,"given, raised by 1 % of the base width",run for this comparison,91,79,7.1,5.29,9.25,11.59,0.36,-2.02,3.02,4.35,12.6,26.31,,13,
+pompffe,SOREC Contact Angle Analyzer v2.1,Young-Laplace,found by the program,published by its authors,96,96,7.85,5.44,10.55,15.35,6.16,3.58,9.07,4.01,13.97,31.01,45,12,0
+pompffe,SOREC Contact Angle Analyzer v2.2,Young-Laplace,found by the program,published by its authors,96,96,7.65,5.29,10.43,15.16,5.88,3.36,8.9,4.01,11.92,31.01,46,11,0
+repo,contact-angle-py d7e6462,circle,found by the program,run for this comparison,42,34,2.04,1.69,2.35,2.25,-2.02,-2.35,-1.66,2.36,2.94,3.03,27,0,0
+repo,contact-angle-py d7e6462,circle,found by the program in a crop around the drop,run for this comparison,42,42,5.16,3.77,6.65,7.06,-5.15,-6.65,-3.76,2.65,13.08,13.94,39,12,0
+repo,contact-angle-py d7e6462,circle,given,run for this comparison,42,42,2.08,1.79,2.32,2.25,-2.06,-2.31,-1.77,2.37,2.93,2.96,28,0,0
+repo,contact-angle-py d7e6462,tangent,found by the program,run for this comparison,42,34,21.74,19.64,23.78,22.54,-21.74,-23.78,-19.64,21.88,29.88,32.17,27,33,7
+repo,contact-angle-py d7e6462,tangent,found by the program in a crop around the drop,run for this comparison,42,35,27.0,23.71,30.6,28.88,-19.88,-25.91,-12.37,23.14,42.18,48.37,32,35,3
+repo,contact-angle-py d7e6462,tangent,given,run for this comparison,42,42,18.35,16.84,19.85,19.01,-18.35,-19.85,-16.84,18.56,24.62,25.19,28,41,14
+repo,CASTA 956158c,Circle,found by the program,run for this comparison,42,42,2.09,1.82,2.32,2.25,-2.09,-2.32,-1.82,2.36,2.99,3.04,0,0,0
+repo,CASTA 956158c,Circle,found by the program in a crop around the drop,run for this comparison,42,42,10.29,7.41,13.44,14.28,-10.29,-13.44,-7.41,3.0,23.57,24.2,0,17,17
+repo,CASTA 956158c,Ellipse,found by the program,run for this comparison,42,42,1.85,1.38,2.39,2.45,1.47,0.88,2.08,1.44,3.76,5.03,0,0,0
+repo,CASTA 956158c,Ellipse,found by the program in a crop around the drop,run for this comparison,42,42,9.52,6.81,12.41,13.33,-7.28,-10.77,-4.01,3.38,22.14,23.23,0,17,17
+repo,CASTA 956158c,Polynomial,found by the program,run for this comparison,42,42,21.47,15.93,27.52,28.55,-17.04,-23.81,-9.71,16.01,45.05,50.05,0,26,26
+repo,CASTA 956158c,Polynomial,found by the program in a crop around the drop,run for this comparison,42,42,18.36,15.07,22.0,21.49,-18.16,-21.88,-14.67,17.96,32.75,39.78,0,32,32
+repo,CASTA 956158c,Young-Laplace,found by the program,run for this comparison,42,42,1.9,1.47,2.39,2.42,0.96,0.29,1.65,1.36,3.7,4.96,0,0,0
+repo,CASTA 956158c,Young-Laplace,found by the program in a crop around the drop,run for this comparison,42,42,9.54,6.79,12.45,13.38,-7.55,-11.02,-4.33,3.3,22.23,23.48,0,17,17
+repo,CASTA 956158c,Young-Laplace L/R,found by the program,run for this comparison,42,42,1.67,1.29,2.12,2.14,0.67,0.06,1.32,1.45,3.14,4.74,0,0,0
+repo,CASTA 956158c,Young-Laplace L/R,found by the program in a crop around the drop,run for this comparison,42,42,9.21,6.51,12.14,13.17,-7.72,-11.05,-4.61,2.76,21.86,22.97,0,17,17
+repo,CASTA 956158c,recommended,found by the program,run for this comparison,42,42,1.72,1.34,2.18,2.19,0.77,0.15,1.41,1.44,3.28,4.75,0,0,0
+repo,CASTA 956158c,recommended,found by the program in a crop around the drop,run for this comparison,42,42,9.37,6.65,12.28,13.29,-7.7,-11.1,-4.53,2.97,22.22,22.97,0,17,17
+repo,dropangle 1.0.0,"auto, no scale",found by the program,run for this comparison,42,42,2.31,1.78,2.91,2.94,2.21,1.64,2.83,2.2,4.81,5.65,6,0,0
+repo,dropangle 1.0.0,"auto, volume or scale given",found by the program,run for this comparison,42,42,1.91,1.59,2.26,2.2,1.87,1.52,2.23,1.79,3.45,3.62,5,0,0
+repo,dropangle 1.0.0,circle,found by the program,run for this comparison,42,42,0.82,0.66,0.97,0.98,-0.09,-0.37,0.22,0.74,1.55,1.66,11,0,0
+repo,ContactAngle.py cb7511e,ellipse,found by the program,run for this comparison,42,39,70.24,64.18,75.94,72.79,70.24,64.18,75.94,76.36,87.94,95.0,,38,
+repo,ContactAngle.py cb7511e,ellipse,found by the program in a crop around the drop,run for this comparison,42,42,1.85,1.44,2.29,2.27,0.6,-0.07,1.28,1.79,3.4,4.53,,0,
+repo,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program,run for this comparison,42,0,,,,,,,,,,,,,
+repo,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program in a crop around the drop,run for this comparison,42,42,2.64,2.06,3.28,3.28,-1.38,-2.31,-0.46,2.3,5.11,5.81,41,0,0
+repo,LibreDrop 0.2.26 (288b4d0),circle,found by the program,run for this comparison,42,0,,,,,,,,,,,,,
+repo,LibreDrop 0.2.26 (288b4d0),circle,found by the program in a crop around the drop,run for this comparison,42,42,2.07,1.8,2.31,2.24,-2.07,-2.3,-1.78,2.33,2.89,3.05,41,0,0
+repo,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program,run for this comparison,42,0,,,,,,,,,,,,,
+repo,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program in a crop around the drop,run for this comparison,42,42,1.94,1.6,2.31,2.28,-0.44,-1.11,0.23,1.88,3.83,4.03,41,0,0
+repo,LibreDrop 0.2.26 (288b4d0),tangent,found by the program,run for this comparison,42,0,,,,,,,,,,,,,
+repo,LibreDrop 0.2.26 (288b4d0),tangent,found by the program in a crop around the drop,run for this comparison,42,41,24.15,21.77,26.49,25.38,-24.15,-26.49,-21.77,24.62,34.9,37.19,41,40,0
+repo,LibreDrop 0.2.26 (288b4d0),"scene mode, Young-Laplace",found by the program,run for this comparison,42,42,10.31,7.91,12.59,12.86,-8.08,-10.94,-5.05,6.54,19.6,19.79,29,17,3
+repo,LibreDrop 0.2.26 (288b4d0),"scene mode, circle",found by the program,run for this comparison,42,42,16.74,13.38,20.16,20.27,-16.74,-20.16,-13.38,16.95,29.04,29.52,29,29,10
+repo,LibreDrop 0.2.26 (288b4d0),"scene mode, ellipse",found by the program,run for this comparison,42,42,7.53,5.98,9.12,9.17,-3.54,-5.98,-0.98,8.69,12.91,13.17,29,18,3
+repo,LibreDrop 0.2.26 (288b4d0),"scene mode, tangent",found by the program,run for this comparison,42,37,71.36,63.85,78.7,75.14,52.87,35.76,69.06,83.74,94.68,99.92,28,37,9
+repo,Sessile.drop.analysis ca48ded,"ellipse, 40 rows",given,run for this comparison,42,40,65.56,59.23,71.7,68.53,65.56,59.23,71.7,67.84,89.52,91.51,,40,
+repo,Sessile.drop.analysis ca48ded,"ellipse, 40 rows","given, raised by 1 % of the base width",run for this comparison,42,42,7.58,5.89,10.09,10.31,7.58,5.89,10.09,6.34,11.51,15.33,,7,
+repo,Sessile.drop.analysis ca48ded,"polynomial, 40 rows",given,run for this comparison,42,32,41.59,39.58,43.66,42.02,-41.59,-43.66,-39.58,40.3,47.97,50.4,,32,
+repo,Sessile.drop.analysis ca48ded,"polynomial, 40 rows","given, raised by 1 % of the base width",run for this comparison,42,42,16.04,14.23,17.88,17.13,-16.04,-17.88,-14.23,16.42,23.59,23.89,,35,
+repo,OpenDrop 61b227b,circle through the lowest quarter,given,run for this comparison,42,42,30.29,25.19,34.88,34.58,-30.29,-34.88,-25.19,26.97,51.59,52.0,,33,
+repo,OpenDrop 61b227b,circle through the lowest quarter,"given, raised by 1 % of the base width",run for this comparison,42,42,3.37,2.48,4.26,4.41,-3.03,-4.0,-2.06,1.96,7.91,8.8,,0,
+repo,OpenDrop-ML 436d9d2,circular,found by the program,run for this comparison,40,40,3.71,3.21,4.37,4.14,-3.71,-4.37,-3.21,3.51,5.19,5.26,,1,
+repo,OpenDrop-ML 436d9d2,ellipse,found by the program,run for this comparison,40,40,6.42,3.65,9.64,11.71,-5.12,-8.64,-2.1,2.27,17.44,25.7,,9,
+repo,OpenDrop-ML 436d9d2,neural network,found by the program,run for this comparison,40,39,7.1,5.23,9.03,9.3,-6.85,-8.85,-4.89,4.69,15.97,18.85,,11,
+repo,OpenDrop-ML 436d9d2,polynomial,found by the program,run for this comparison,40,40,33.07,28.86,37.19,35.92,-33.07,-37.19,-28.86,32.13,51.1,56.64,,39,
+repo,OpenDrop-ML 436d9d2,tangent,found by the program,run for this comparison,40,40,22.68,18.87,26.34,25.92,-22.68,-26.34,-18.87,23.37,40.42,41.06,,32,
+repo,OpenDrop-ML 436d9d2,Young-Laplace,found by the program,run for this comparison,40,40,1.89,1.35,2.61,2.71,-1.1,-1.94,-0.39,1.57,3.27,3.94,,1,
+repo,plain least-squares fit,circle,given,run for this comparison,42,42,2.14,1.85,2.39,2.32,-2.14,-2.38,-1.85,2.45,3.01,3.02,,0,
+repo,plain least-squares fit,circle,"given, raised by 1 % of the base width",run for this comparison,42,42,3.11,2.79,3.38,3.25,-3.11,-3.38,-2.79,3.32,4.05,4.19,,0,
+repo,plain least-squares fit,ellipse,given,run for this comparison,42,42,2.42,1.77,3.17,3.41,-0.02,-0.97,1.11,1.93,4.13,4.81,,2,
+repo,plain least-squares fit,ellipse,"given, raised by 1 % of the base width",run for this comparison,42,42,2.77,1.92,3.71,4.08,0.68,-0.51,1.96,1.76,4.3,10.17,,3,
+repo,plain least-squares fit,polynomial,given,run for this comparison,42,40,10.16,8.62,11.66,11.31,-10.16,-11.66,-8.62,9.13,17.24,18.51,,18,
+repo,plain least-squares fit,polynomial,"given, raised by 1 % of the base width",run for this comparison,42,38,4.91,3.86,5.94,5.87,-4.61,-5.75,-3.41,4.18,9.44,10.24,,4,
+sorec,contact-angle-py d7e6462,circle,found by the program,run for this comparison,290,277,15.12,12.75,17.52,25.56,-6.88,-9.68,-3.86,6.51,39.4,56.37,136,116,3
+sorec,contact-angle-py d7e6462,circle,found by the program in a crop around the drop,run for this comparison,282,278,11.56,9.97,13.17,18.07,-7.05,-9.08,-5.14,5.96,32.84,42.12,137,103,4
+sorec,contact-angle-py d7e6462,circle,given,run for this comparison,282,282,11.43,9.86,13.13,18.18,-11.16,-12.88,-9.54,4.87,34.02,43.04,120,105,3
+sorec,contact-angle-py d7e6462,tangent,found by the program,run for this comparison,290,245,4.48,2.7,6.72,17.24,0.96,-0.91,3.19,0.98,6.77,11.33,104,17,2
+sorec,contact-angle-py d7e6462,tangent,found by the program in a crop around the drop,run for this comparison,282,255,5.94,4.03,8.25,18.78,2.17,0.21,4.61,1.22,10.28,18.14,114,31,3
+sorec,contact-angle-py d7e6462,tangent,given,run for this comparison,282,268,2.51,1.76,3.81,9.16,-1.63,-2.9,-0.86,0.99,4.85,8.33,106,10,1
+sorec,CASTA 956158c,Circle,found by the program,run for this comparison,290,261,17.81,15.21,20.52,28.66,-17.8,-20.52,-15.2,8.99,54.83,67.84,8,121,113
+sorec,CASTA 956158c,Ellipse,found by the program,run for this comparison,290,261,13.6,11.16,16.2,25.0,-13.5,-16.12,-11.06,3.36,47.14,64.77,0,89,89
+sorec,CASTA 956158c,Polynomial,found by the program,run for this comparison,290,261,10.92,8.42,13.59,23.66,-10.55,-13.2,-8.11,1.2,46.98,64.63,0,61,61
+sorec,CASTA 956158c,Young-Laplace,found by the program,run for this comparison,290,259,10.3,7.79,12.91,23.6,-9.75,-12.4,-7.19,0.26,46.99,64.4,0,53,53
+sorec,CASTA 956158c,Young-Laplace L/R,found by the program,run for this comparison,290,259,10.3,7.8,12.93,23.61,-9.76,-12.41,-7.2,0.32,46.97,64.42,0,53,53
+sorec,CASTA 956158c,recommended,found by the program,run for this comparison,290,259,10.3,7.79,12.91,23.6,-9.75,-12.4,-7.19,0.26,46.99,64.4,0,53,53
+sorec,dropangle 1.0.0,"auto, no scale",found by the program,run for this comparison,290,290,0.62,0.46,0.8,1.7,-0.01,-0.19,0.14,0.21,1.19,2.41,20,4,0
+sorec,dropangle 1.0.0,circle,found by the program,run for this comparison,290,290,7.32,6.13,8.52,12.68,-7.26,-8.47,-6.06,2.33,22.34,33.12,123,73,0
+sorec,ContactAngle.py cb7511e,ellipse,found by the program,run for this comparison,290,290,4.87,3.98,5.82,9.42,-4.82,-5.77,-3.91,0.75,16.48,24.07,,49,
+sorec,LibreDrop 0.2.26 (288b4d0),Young-Laplace,found by the program,run for this comparison,290,245,0.68,0.5,0.9,1.78,0.1,-0.13,0.3,0.17,1.45,2.62,238,2,0
+sorec,LibreDrop 0.2.26 (288b4d0),circle,found by the program,run for this comparison,290,249,8.87,7.36,10.5,15.37,-8.78,-10.39,-7.27,2.69,27.04,38.9,242,71,0
+sorec,LibreDrop 0.2.26 (288b4d0),ellipse,found by the program,run for this comparison,290,249,3.94,3.1,4.87,7.91,-3.57,-4.5,-2.72,0.67,13.97,20.25,242,34,0
+sorec,LibreDrop 0.2.26 (288b4d0),tangent,found by the program,run for this comparison,290,243,1.24,0.95,1.58,2.91,0.16,-0.22,0.49,0.5,2.45,4.65,236,7,0
+sorec,Sessile.drop.analysis ca48ded,"ellipse, 40 rows",given,run for this comparison,282,207,3.14,1.89,4.55,11.53,-0.26,-1.67,1.14,0.72,3.49,11.66,,12,
+sorec,Sessile.drop.analysis ca48ded,"polynomial, 40 rows",given,run for this comparison,282,262,5.64,4.71,6.68,11.84,-2.4,-3.47,-1.36,2.71,13.64,19.7,,42,
+sorec,OpenDrop 61b227b,circle through the lowest quarter,given,run for this comparison,282,282,1.56,1.34,1.82,2.66,-1.02,-1.3,-0.77,0.87,3.52,5.46,,6,
+sorec,OpenDrop-ML 436d9d2,circular,found by the program,run for this comparison,40,35,6.83,3.96,10.28,11.85,-6.66,-10.13,-3.76,2.45,18.59,26.85,,8,
+sorec,OpenDrop-ML 436d9d2,ellipse,found by the program,run for this comparison,40,35,4.86,3.31,6.6,7.08,-2.66,-4.66,-0.86,3.27,13.45,16.38,,6,
+sorec,OpenDrop-ML 436d9d2,neural network,found by the program,run for this comparison,40,35,1.62,1.17,2.14,2.29,-1.22,-1.82,-0.65,1.01,3.53,5.45,,0,
+sorec,OpenDrop-ML 436d9d2,polynomial,found by the program,run for this comparison,40,35,12.79,9.52,16.86,19.99,-7.89,-12.38,-3.15,9.88,22.63,28.69,,24,
+sorec,OpenDrop-ML 436d9d2,tangent,found by the program,run for this comparison,40,35,5.29,4.31,6.25,6.28,-4.23,-5.69,-2.76,5.31,8.77,10.14,,4,
+sorec,OpenDrop-ML 436d9d2,Young-Laplace,found by the program,run for this comparison,40,35,2.17,1.49,2.9,3.1,-0.77,-1.77,0.17,1.22,6.59,6.72,,0,
+sorec,plain least-squares fit,circle,given,run for this comparison,282,282,10.53,8.9,12.21,17.49,-10.51,-12.18,-8.87,4.04,32.98,41.6,,95,
+sorec,plain least-squares fit,ellipse,given,run for this comparison,282,280,5.1,4.09,6.26,10.55,-4.3,-5.43,-3.08,0.68,17.24,26.17,,46,
+sorec,plain least-squares fit,polynomial,given,run for this comparison,282,237,0.87,0.74,1.02,1.44,-0.79,-0.94,-0.65,0.48,2.11,2.78,,1,
+sorec,SOREC Contact Angle Analyzer v2.2,Young-Laplace,found by the program,published by its authors,290,290,1.93,1.66,2.23,3.21,1.75,1.47,2.06,1.06,3.8,7.69,,3,

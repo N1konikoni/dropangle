@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import math
 import os
 import re
+import tempfile
 import warnings
 from collections.abc import Iterable
 from itertools import chain
 from pathlib import Path
-from typing import NamedTuple
+from typing import BinaryIO, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -36,6 +39,9 @@ that the drop's size in pixels stays in the range the pixel tolerances were set 
 to 1280 px). Benchmark images upscaled to 2560 to 5120 px then read within 0.1 degrees of the
 originals. Crop around the drop to keep its detail in a very large image."""
 
+COPY_IN_MEMORY = 2**26
+"""read_photo copies a file of up to this many bytes (64 MB) into memory and a larger one, such as a TIFF stack
+of which it reads the first page, into a temporary file."""
 ROUND_OFF = 1e-6
 """Float images may leave [0, 1] by this much: rotating or resizing one leaves values like 1 + 2e-16."""
 _LUMA = np.array([0.299, 0.587, 0.114])
@@ -182,6 +188,15 @@ def read_gray(path: str | os.PathLike[str]) -> NDArray[np.float64]:
     file for a missing, unreadable or unsupported file, or an image smaller than MIN_SIZE_PX on
     either side.
     """
+    return read_photo(path)[0]
+
+
+def read_photo(path: str | os.PathLike[str]) -> tuple[NDArray[np.float64], str]:
+    """read_gray, with the SHA-256 of the bytes that the pixels were decoded from.
+
+    The file is read once, into a copy of its own, and both come from that copy. A file that is replaced or
+    rewritten in the meantime therefore never gives the pixels of one photo with the digest of another.
+    """
     path = Path(path)
     if not path.is_file():
         raise MeasurementError(f"{path}: file not found")
@@ -189,15 +204,41 @@ def read_gray(path: str | os.PathLike[str]) -> NDArray[np.float64]:
         raise MeasurementError(f"{path}: unsupported file type {path.suffix or '(none)'!r}; "
                                f"use one of {', '.join(SUPPORTED_SUFFIXES)}")
     try:
-        with Image.open(path) as im:
+        copy, digest = _copy(path)
+        with copy, Image.open(copy) as im:
             im.seek(0)
             array = _pil_to_array(ImageOps.exif_transpose(im))
-    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+    except UnidentifiedImageError:  # its message names the copy
+        raise MeasurementError(f"{path}: cannot read the image (cannot identify image file {str(path)!r})") from None
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
         raise MeasurementError(f"{path}: cannot read the image ({exc})") from None
     try:
-        return as_gray(array)
+        return as_gray(array), digest
     except MeasurementError as exc:
         raise MeasurementError(f"{path}: {exc}") from None
+
+
+def _copy(path: Path) -> tuple[BinaryIO, str]:
+    """A copy of the file as it is read now, from its start, and the SHA-256 of that copy."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        copy = io.BytesIO() if os.fstat(fh.fileno()).st_size <= COPY_IN_MEMORY else tempfile.TemporaryFile()
+        while chunk := fh.read(2**20):
+            digest.update(chunk)
+            copy.write(chunk)
+    copy.seek(0)
+    return copy, digest.hexdigest()
+
+
+def page_count(path: Path) -> int:
+    """How many pages a TIFF file has, of which read_gray reads the first; 1 for any other file."""
+    if path.suffix.lower() not in (".tif", ".tiff"):
+        return 1
+    try:
+        with Image.open(path) as im:
+            return getattr(im, "n_frames", 1)
+    except Exception:
+        return 1
 
 
 def as_gray(image: NDArray) -> NDArray[np.float64]:
@@ -205,7 +246,8 @@ def as_gray(image: NDArray) -> NDArray[np.float64]:
 
     Accepts 2-D gray or 3-D (H, W, 3|4) colour arrays of any integer or float dtype; integer
     images are divided by their dtype's maximum (for 16-bit data whose values stay below 1024,
-    4096 or 16384, by that 10, 12 or 14-bit maximum), float images must already lie in [0, 1], up to
+    4096 or 16384, by that 10, 12 or 14-bit maximum; data of a signed or wider type that fits in 8 to 16 bits,
+    as computing with an image gives, by the maximum of so many bits), float images must already lie in [0, 1], up to
     the round-off of an interpolation (ROUND_OFF), which is clipped.
     Raises MeasurementError otherwise.
     """
@@ -224,9 +266,10 @@ def as_gray(image: NDArray) -> NDArray[np.float64]:
         if info.min < 0 and a.min() < 0:
             raise MeasurementError("integer image has negative values")
         top = info.max
-        if a.dtype == np.uint16 and a.size:
-            peak = int(a.max())
-            top = next(m for m in (1023, 4095, 16383, 65535) if peak <= m)
+        if a.dtype.itemsize > 1:
+            peak = int(a.max()) if a.size else 0
+            depths = (1023, 4095, 16383) if a.dtype == np.uint16 else (255, 1023, 4095, 16383, 65535)
+            top = min(next((m for m in depths if peak <= m), info.max), info.max)
         a = a.astype(np.float64) / top
     elif np.issubdtype(a.dtype, np.floating):
         a = a.astype(np.float64)

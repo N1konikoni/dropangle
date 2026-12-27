@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import sys
 
 import numpy as np
@@ -34,6 +35,18 @@ def test_agreement_with_imagej(rows: list[run_benchmark.Row]) -> None:
     assert overall["mean"]["mae"] <= 1.0, overall["mean"]
     assert overall["left"]["mae"] <= 1.1, overall["left"]
     assert overall["right"]["mae"] <= 1.1, overall["right"]
+
+
+def test_no_photograph_changes(rows: list[run_benchmark.Row]) -> None:
+    """The angles of all 48 photographs, by circle and by auto with the volume, are those of benchmark/results.csv.
+    When they change for a good reason, run benchmark/run_benchmark.py and say so in the changelog."""
+    with open(BENCHMARK / "results.csv", newline="") as fh:
+        recorded = {r["image"]: r for r in csv.DictReader(fh)}
+    volume_rows = run_benchmark.run(IMAGES, method="auto", nominal_volumes=True)
+    moved = [(r.image, column, r.measured[q], recorded[r.image][column])
+             for prefix, results in (("", rows), ("yl_", volume_rows)) for r in results for q in ("left", "right")
+             if abs(r.measured[q] - float(recorded[r.image][column := f"{prefix}{q}_deg"])) > 0.02]
+    assert len(recorded) == 48 and not moved, moved
 
 
 @pytest.fixture(scope="module")

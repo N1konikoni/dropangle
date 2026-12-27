@@ -57,7 +57,7 @@ class Surroundings:
                  80 px around 182 public photographs move 13 of them by 1 to 19 degrees.
     joined       whether the line runs through the steps inside the background, because a reflection
                  joins the background below the edge (see MERGED_GAP_PX).
-    image        the image around the region, on the region's grid: the rows above it, SOFT_EDGE_ROWS
+    image        the image around the region, on the region's grid: the rows above it, ROWS_BELOW
                  below it and half its width on each side of it, as far as the image goes.
     offset       the column and the row of image where the region starts.
     drop         first and last column (Drop.columns) in the region of the drop to measure there, when

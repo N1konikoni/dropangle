@@ -10,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from concurrent.futures.process import BrokenProcessPool
@@ -46,7 +47,7 @@ def test_version(capsys):
         main(["--version"])
     assert exit_info.value.code == 0
     assert capsys.readouterr().out == f"dropangle {__version__}\n"
-    assert __version__ == "1.0.0"
+    assert __version__ == "1.1.0"
 
 
 def test_every_file_gives_the_same_version():
@@ -69,7 +70,7 @@ def test_the_package_help_names_functions_that_exist():
 
 def test_python_dash_m_runs_the_command_line():
     done = subprocess.run([sys.executable, "-m", "dropangle", "--version"], cwd=REPO, capture_output=True, text=True)
-    assert done.returncode == 0 and done.stdout == "dropangle 1.0.0\n"
+    assert done.returncode == 0 and done.stdout == "dropangle 1.1.0\n"
 
 
 @pytest.fixture
@@ -587,6 +588,15 @@ def test_a_second_run_over_a_folder_leaves_out_its_overlays(images, capsys, stub
     assert (images / "good_overlay.png").stat().st_mtime_ns > made, "the new overlay takes the place of the old one"
 
 
+def test_further_pages_of_a_tiff_are_named(tmp_path, capsys, stub_measure):
+    pages = [Image.new("L", (80, 80), 200)] * 3
+    pages[0].save(tmp_path / "stack.tif", save_all=True, append_images=pages[1:])
+    pages[0].save(tmp_path / "one.tif")
+    main(["measure", str(tmp_path)])
+    assert capsys.readouterr().err == ("dropangle: note: only the first page of a TIFF file is measured: stack.tif "
+                                       "(3 pages); to measure another page, save it as a file of its own\n")
+
+
 def test_overlays_named_by_a_wildcard_are_left_out_too(images, capsys, stub_measure):
     assert main(["measure", str(images), "--overlays", str(images)]) == 0
     capsys.readouterr()
@@ -790,8 +800,17 @@ def test_ctrl_c_outside_measuring_leaves_no_traceback(monkeypatch, capsys):
     assert capsys.readouterr().err == "dropangle: stopped by Ctrl-C\n"
 
 
+def _end(run: subprocess.Popen) -> None:
+    """End a run that does not end by itself, so that the test fails instead of waiting for it. With
+    PYTHONFAULTHANDLER set, SIGABRT has it write to stderr where each of its threads is."""
+    os.kill(run.pid, signal.SIGABRT)
+    time.sleep(1)
+    with contextlib.suppress(OSError):
+        os.killpg(run.pid, signal.SIGKILL)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="needs the process groups of POSIX")
-@pytest.mark.parametrize("jobs, lines", [(1, 3), (3, 3), (3, 1)])
+@pytest.mark.parametrize("jobs, lines", [(1, 3), (2, 3), (3, 3), (2, 1), (3, 1)])
 def test_ctrl_c_in_a_terminal_ends_every_process_in_order(jobs, lines, tmp_path):
     """A terminal sends Ctrl-C to all processes of the command, here after some lines of output, and again and
     again, as an impatient user does. With one line, the header, the worker processes are still starting."""
@@ -799,14 +818,19 @@ def test_ctrl_c_in_a_terminal_ends_every_process_in_order(jobs, lines, tmp_path)
     argv = ["measure", str(IMAGES), "--method", "circle", "--out", str(out), "--jobs", str(jobs)]
     err = tmp_path / "err.txt"  # a file, as communicate loses what readline has buffered of one of two pipes
     with err.open("w") as fh, subprocess.Popen([sys.executable, "-m", "dropangle", *argv], cwd=REPO, text=True,
-                                               stdout=subprocess.PIPE, stderr=fh, start_new_session=True) as run:
+                                               stdout=subprocess.PIPE, stderr=fh, start_new_session=True,
+                                               env={**os.environ, "PYTHONFAULTHANDLER": "1"}) as run:
+        too_long = threading.Timer(120, _end, [run])
+        too_long.daemon = True
+        too_long.start()
         seen = [run.stdout.readline() for _ in range(lines)]
         for _ in range(5):
             with contextlib.suppress(OSError):
                 os.killpg(run.pid, signal.SIGINT)
             time.sleep(0.15)
         rest = run.stdout.read()
-    assert run.returncode == 130 and err.read_text() == ""
+        too_long.cancel()
+    assert run.returncode == 130 and err.read_text() == "", err.read_text()
     table = [line for line in [*seen, *rest.splitlines()] if line.startswith(("al-", "cfrp-"))]
     with out.open(encoding="utf-8") as fh:
         measured = len(list(csv.DictReader(fh)))

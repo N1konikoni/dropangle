@@ -33,7 +33,9 @@ Things to know about the references:
   assumes a horizontal view) and its elliptical outlines (not a drop shape).
 
 Not included: the OpenDrop-ML synthetic set (https://github.com/DanielGShaw/opendrop_ml,
-`paper_results/data/synthetic`), which is GPL-3.0 and so is not redistributed or fetched here.
+`paper_results/data/synthetic`), which is GPL-3.0 and so is not redistributed or fetched here. It was
+kept apart to test version 1.1.0 on images that dropangle had not been developed on
+([results](../../docs/accuracy.md#images-it-was-not-developed-on)).
 
 ## Fetch and run
 
@@ -42,6 +44,7 @@ python benchmark/public/fetch.py                 # sorec, alkhalid, haze from Ze
 python benchmark/public/fetch.py --from-zip FILE # paired, pompffe: Mendeley blocks scripts;
                                                  # use "Download All" on the record page
 python benchmark/public/run.py --method auto circle young-laplace --scale both
+python benchmark/public/calibration.py           # errors and coverage of the uncertainty, with intervals
 python -m pytest -s tests/test_public_benchmark.py
 ```
 
@@ -62,19 +65,19 @@ all references, for photographs) with no warning.
 
 | dataset | method | reference | images | failed | warned | MAE | mean diff | 95% limits | max | silent >10 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| sorec | auto | exact angle | 290 | 0 | 20 | 0.62 | -0.01 | -3.4 to 3.3 | 20.89 | 0 |
+| sorec | auto | exact angle | 290 | 0 | 23 | 0.62 | -0.01 | -3.4 to 3.3 | 20.89 | 0 |
 | sorec | circle | exact angle | 290 | 0 | 123 | 7.32 | -7.26 | -27.7 to 13.1 | 46.16 | 0 |
 | alkhalid | auto | exact angle | 100 | 1 | 1 | 0.20 | -0.05 | -1.0 to 0.9 | 5.73 | 0 |
 | alkhalid | auto-noscale | exact angle | 100 | 1 | 1 | 0.24 | 0.11 | -0.9 to 1.1 | 6.23 | 0 |
 | alkhalid | circle | exact angle | 100 | 1 | 26 | 3.03 | -2.93 | -10.8 to 4.9 | 21.57 | 0 |
 | alkhalid | circle-noscale | exact angle | 100 | 1 | 26 | 3.03 | -2.93 | -10.8 to 4.9 | 21.57 | 0 |
 | alkhalid | young-laplace | exact angle | 100 | 1 | 1 | 0.20 | -0.05 | -1.0 to 0.9 | 5.73 | 0 |
-| haze | auto | ImageJ ellipse | 267 | 71 | 48 | 5.27 | 5.11 | -10.7 to 20.9 | 81.46 | 1 |
-| haze | circle | ImageJ ellipse | 267 | 72 | 69 | 5.53 | 5.13 | -17.9 to 28.1 | 94.26 | 1 |
+| haze | auto | ImageJ ellipse | 267 | 71 | 49 | 5.30 | 5.14 | -10.8 to 21.0 | 81.46 | 1 |
+| haze | circle | ImageJ ellipse | 267 | 72 | 69 | 5.27 | 4.86 | -17.2 to 26.9 | 94.26 | 1 |
 | paired | auto | SmartDrop | 80 | 11 | 66 | 12.45 | -10.15 | -34.6 to 14.3 | 56.70 | 1 |
 | paired | circle | SmartDrop | 80 | 12 | 67 | 18.79 | -18.53 | -38.9 to 1.8 | 45.55 | 0 |
 | pompffe | auto | goniometer, mean of 12 drops | 96 | 4 | 58 | 5.22 | 3.53 | -7.1 to 14.2 | 15.99 | 1 |
-| pompffe | auto-noscale | goniometer, mean of 12 drops | 96 | 4 | 56 | 5.19 | 3.40 | -7.7 to 14.5 | 19.29 | 1 |
+| pompffe | auto-noscale | goniometer, mean of 12 drops | 96 | 4 | 57 | 5.19 | 3.40 | -7.7 to 14.5 | 19.29 | 1 |
 | pompffe | circle | goniometer, mean of 12 drops | 96 | 4 | 68 | 3.91 | 1.75 | -7.6 to 11.1 | 16.10 | 0 |
 | pompffe | circle-noscale | goniometer, mean of 12 drops | 96 | 4 | 68 | 3.91 | 1.75 | -7.6 to 11.1 | 16.10 | 0 |
 | pompffe | young-laplace | goniometer, mean of 12 drops | 96 | 4 | 58 | 5.22 | 3.53 | -7.1 to 14.2 | 15.99 | 1 |

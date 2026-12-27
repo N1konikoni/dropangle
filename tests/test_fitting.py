@@ -289,3 +289,98 @@ def test_too_few_points_and_unknown_method_are_errors():
     right, height = cap(60)
     with pytest.raises(ValueError, match="unknown method"):
         fit_side(drop(right, height), "left", "ellipse")
+
+
+@pytest.mark.parametrize("beta, theta", [(44.0, 15.0), (66.0, 20.0), (150.0, 10.0), (133.0, 20.0)])
+def test_gravity_of_very_flat_drops_without_a_scale(beta, theta):
+    """10 uL of water at 15 and 10 degrees, 3 and 5 uL of diiodomethane at 20: flatter than the short grid of shapes."""
+    right, height = young_laplace(beta, theta, capillary_px=300.0)
+    p = drop(right, height)
+    gravity = shape_gravity(p, WATER.capillary_length_m * 1e3)
+    for side in SIDES:
+        r = fit_side(p, side, "young-laplace", capillary_px=gravity.capillary_px)
+        assert r.angle_deg == pytest.approx(theta, abs=0.1)
+
+
+def test_flanks_that_disagree_about_gravity_widen_its_uncertainty():
+    """The flanks of a drop measure one gravity. These come from drops of different size at one angle and height."""
+    small, height = young_laplace(0.4, 80.0)
+    large, other = young_laplace(1.2, 80.0)
+    alike = shape_gravity(drop(small, height, noise_px=0.1), WATER.capillary_length_m * 1e3)
+    mixed = drop(small, height, noise_px=0.1)
+    mixed = replace(mixed, left=drop(large * height / other, height, noise_px=0.1).left)
+    apart = shape_gravity(mixed, WATER.capillary_length_m * 1e3)
+    for side in SIDES:
+        assert alike.angle_sd_deg[side] < 1.0
+        assert apart.angle_sd_deg[side] > 2 * alike.angle_sd_deg[side]
+
+
+@pytest.mark.parametrize("method", ["young-laplace", "circle"])
+def test_uncertainty_does_not_shrink_towards_180_degrees(method):
+    """A baseline 1 px lower misses a drop near 180 degrees altogether. That belongs to the doubt."""
+    stated = []
+    for theta in (168.0, 172.0, 175.0):
+        right, height = (young_laplace(0.4, theta) if method == "young-laplace"
+                         else cap(theta, 150.0 * math.sin(math.radians(theta))))
+        stated.append(fit_side(drop(right, height), "left", method, capillary_px=CAPILLARY_PX).uncertainty_deg)
+    assert min(stated[1:]) >= stated[0]
+
+
+@pytest.mark.parametrize("stretch, bends", [(1.0, False), (1.15, True), (0.87, True)])
+def test_a_drop_that_is_not_round_seen_from_above_is_a_poor_fit(stretch, bends):
+    """Its outline is a round drop's drawn out sideways. The fit misses it by less than 1 px and is 10 to 17 degrees
+    off."""
+    right, height = young_laplace(0.8, 140.0)
+    p = drop(right * [stretch, 1.0], height, noise_px=0.05)
+    capillary_px = shape_gravity(p, WATER.capillary_length_m * 1e3).capillary_px
+    for side in SIDES:
+        r = fit_side(p, side, "young-laplace", capillary_px=capillary_px)
+        assert r.fit["rms_px"] < 1.0 and ("poor_fit" in r.flags) == bends
+
+
+def test_noise_alone_is_no_poor_fit():
+    right, height = young_laplace(0.8, 80.0)
+    p = drop(right, height, noise_px=0.6)
+    for side in SIDES:
+        assert "poor_fit" not in fit_side(p, side, "young-laplace", capillary_px=CAPILLARY_PX).flags
+
+
+def test_a_straight_flank_is_refused():
+    """As where a bright patch hides the foot of the drop. The circle through a line has any radius, set by rounding,
+    and the same image then gave another angle at every measurement."""
+    right, height = cap(60)
+    line = np.column_stack([np.full(400, 150.0), np.linspace(0.0, height, 400)])
+    line[:, 0] += 1e-6 * np.sin(np.arange(400))
+    p = replace(drop(right, height), right=line)
+    for method in ("circle", "young-laplace"):
+        with pytest.raises(MeasurementError, match="right side finds no drop shape"):
+            fit_side(p, "right", method, capillary_px=CAPILLARY_PX)
+        assert fit_side(p, "left", method, capillary_px=CAPILLARY_PX).angle_deg == pytest.approx(60, abs=3)
+
+
+@pytest.mark.parametrize("beta, theta", [(1.0, 20.0), (2.0, 50.0)])
+def test_noise_leaves_the_gravity_of_a_flat_drop_finite(beta, theta):
+    """The outline of a flat drop fits every flatter shape too. What it leaves open is a range, not everything."""
+    right, height = young_laplace(beta, theta, capillary_px=150.0)
+    for seed in range(4):
+        gravity = shape_gravity(drop(right, height, noise_px=0.4, seed=seed), WATER.capillary_length_m * 1e3)
+        assert all(0.05 < gravity.angle_sd_deg[side] < 5.0 for side in SIDES)
+
+
+@pytest.mark.parametrize("bend_px, noise_px, departs", [(0.1, 0.0, False), (0.8, 0.05, False), (2.0, 0.05, True),
+                                                        (2.0, 0.3, False)])
+def test_a_bend_counts_only_when_it_stands_out_from_the_noise(bend_px, noise_px, departs):
+    """An outline that weaves by a tenth of a pixel is no reason for a warning, however little noise it has."""
+    right, height = young_laplace(0.8, 80.0)
+    weave = bend_px * np.sin(np.linspace(0.0, 4 * np.pi, len(right)))
+    p = drop(right + np.column_stack([weave, np.zeros_like(weave)]), height, noise_px=noise_px)
+    assert ("poor_fit" in fit_side(p, "right", "young-laplace", capillary_px=CAPILLARY_PX).flags) == departs
+
+
+@pytest.mark.parametrize("method", ["young-laplace", "circle"])
+def test_only_a_line_below_the_drop_means_180_degrees(method):
+    """A line so doubtful that it may lie above the top of a flat drop says nothing about 180 degrees."""
+    right, height = young_laplace(0.4, 12.0) if method == "young-laplace" else cap(12.0)
+    p = drop(right, height)
+    p = replace(p, baseline=replace(p.baseline, height_sd_px=height + 5.0))
+    assert fit_side(p, "left", method, capillary_px=CAPILLARY_PX).uncertainty_deg < 30.0

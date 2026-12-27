@@ -6,9 +6,10 @@
 
 Two blocks. The circle method against the labels is the regression guard of acceptance
 criterion B1. Method auto with each image's nominal volume (4, 8 or 12 uL, from the file name)
-fits Young-Laplace with the pixel scale that volume gives. The labels were drawn with circle fits,
-which do not follow the flattening by gravity, so they share the circle's low reading; the
-Young-Laplace angles sit above them by about that bias.
+fits Young-Laplace with the pixel scale that volume gives. The labels were drawn by hand, as tangents
+at the contact points. Even so they agree with circles, which leave out gravity, and Young-Laplace
+sits above them by about the amount that a circle reads low; gravity_study.py compares the two and
+shows what that leaves open.
 
 A condition is one substrate and drop volume (six of them, seven labelled shots each). The
 cross-validation picks, for each held-out condition, the window (start, end as fractions of the
@@ -301,8 +302,9 @@ def main(argv: list[str] | None = None) -> int:
     print_summary(summarize(volume_rows), "auto with the nominal volume (Young-Laplace) against ImageJ (degrees)")
     _print_failures(volume_rows)
     print_scales(volume_rows)
-    print("The labels follow the circle's gravity bias: circle fits do not follow the flattening of the drop by "
-          "gravity and read low, so Young-Laplace sits above the labels by about that bias (mean bias above).")
+    print("Young-Laplace sits above the labels, which were drawn by hand, by about the amount that a circle reads low "
+          "on drops flattened by gravity; benchmark/gravity_study.py compares the two. This does not say which is "
+          "right.")
     cv = None
     if args.cv:
         cv = cross_validate(args.images, args.reference, args.starts, args.ends)

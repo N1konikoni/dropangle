@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import math
 import os
 import subprocess
@@ -14,6 +15,7 @@ import pytest
 from conftest import IMAGES, reference
 from PIL import Image
 
+import dropangle
 import dropangle.api as api
 from dropangle.api import Failure, expand_paths, measure, measure_many
 from dropangle.fitting import ShapeGravity
@@ -60,6 +62,28 @@ def cap_measurement(theta_deg: float = 70.0, radius: float = 150.0, *, shape: tu
     gray = np.where(inside, 0.1, 0.9)
     gray[yy > baseline_y] = 0.15
     return m, gray
+
+
+def test_a_row_says_what_was_measured_and_how():
+    """Enough to repeat a measurement years later: the file, the settings, the version and the quality of the fit."""
+    photo = IMAGES / "al-8ul-2.png"
+    m = dropangle.measure(photo, liquid=dropangle.Liquid("brine", 1070.0, 0.0755), volume_ul=8,
+                          roi=(400, 380, 1080, 760), baseline=((400, 646.1), (1100, 641)))
+    r = row(m)
+    assert r["image_sha256"] == hashlib.sha256(photo.read_bytes()).hexdigest()
+    assert (float(r["image_width"]), float(r["image_height"])) == (1280, 960)
+    assert (float(r["density_kg_m3"]), float(r["surface_tension_mn_m"])) == (1070, 75.5)
+    assert r["roi"] == "400 380 1080 760" and r["baseline_points"] == "400 646.1 1100 641"
+    assert r["dropangle_version"] == dropangle.__version__ == row(Failure("a.png", "why"))["dropangle_version"]
+    assert float(r["left_rms_px"]) == pytest.approx(m.left.fit["rms_px"], abs=1e-6)
+    assert r["flags"] == "baseline_given" and r["warnings"] == ""
+    in_blocks = row(replace(m, image_step=2))
+    assert float(in_blocks["left_rms_px"]) == pytest.approx(2 * m.left.fit["rms_px"], abs=1e-6), "in the file's pixels"
+    pair = IMAGES.parent.parent / "docs" / "examples" / "two-drops.png"
+    of_drops = {row(d)["image_sha256"] for d in dropangle.measure_drops(pair)}
+    assert of_drops == {hashlib.sha256(pair.read_bytes()).hexdigest()}
+    pixels = dropangle.measure(np.asarray(Image.open(photo)), method="circle")
+    assert row(pixels)["image_sha256"] == "" and row(pixels)["density_kg_m3"] == "nan"
 
 
 def test_row_has_every_column_in_order_with_fixed_decimals():
@@ -163,7 +187,7 @@ def stub_pipeline(monkeypatch):
         return setup["gravity"]
 
     baseline = m.baseline
-    monkeypatch.setattr(api, "read_gray", lambda path: gray)
+    monkeypatch.setattr(api, "read_photo", lambda path: (gray, None))
     monkeypatch.setattr(api, "as_gray", lambda image: gray)
     monkeypatch.setattr(api, "find_silhouette", lambda g, **kw: setup["silhouette"])
     monkeypatch.setattr(api, "fit_baseline", lambda g, s, **kw: Baseline(
